@@ -2,16 +2,18 @@
 GRPO-style training utilities for the per-PII RulePolicy.
 
 Key choices:
-    - Action space: Bernoulli{0,1} per PII type (vector length NUM_PII).
+    - Action space: Binary {0,1} per PII type (0=don't share, 1=share).
+      Each PII gets an independent binary decision.
     - State: [present_mask (length NUM_PII), scenario_one_hot (length NUM_SCENARIOS)].
-    - Reward:
-        * utility  = fraction of allowed PII (for that scenario) that were shared
-        * privacy  = 1 - fraction of disallowed PII that were shared
-        * reward   = alpha * utility + beta * privacy - complexity_penalty
-          where alpha/beta depend on the scenario and complexity_penalty
-          grows with the fraction of present fields that are shared.
+      NO allowed_mask in state - model must learn domain-specific patterns.
+    - Reward: Based on PII grouping to encourage learning generalized regex patterns:
+        * Computed at group level (identity, contact, financial, network, org, demographic)
+        * For each group: reward sharing allowed fields, penalize sharing disallowed fields
+        * Reward = alpha * group_utility + beta * group_privacy - complexity_penalty
+        * The model learns which groups should be shared for each domain (restaurant vs bank)
     - GRPO/PPO-style update:
         * Uses old_log_prob and old_probs snapshot for KL regularisation.
+        * The model generalizes to learn domain-specific sharing patterns.
 """
 
 from dataclasses import dataclass, field
@@ -23,15 +25,19 @@ import pandas as pd
 import torch
 import torch.nn.functional as F
 
-from utils.config import (
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).parent.parent.parent))
+from common.config import (
     PII_TYPES,
     TYPE2IDX,
     NUM_PII,
     SCENARIO_NAME2ID,
     SCENARIO_WEIGHTS,
     LAMBDA_COMPLEXITY,
+    GROUP2TYPEIDX,
 )
-from utils.mdp import build_state
+from common.mdp import build_state
 
 
 # ---------------------------------------------------------------------------
@@ -44,6 +50,8 @@ class DatasetRow:
     # Which PII types appear in the conversation at all
     present_mask: List[int]
     # Which PII of those present are considered allowed for each scenario
+    # NOTE: These are used ONLY for reward computation during training.
+    # The model never sees these in its state - it must learn domain-specific patterns.
     allowed_mask_restaurant: List[int]
     allowed_mask_bank: List[int]
 
@@ -75,8 +83,12 @@ def load_dataset_from_excel(path: str) -> List[DatasetRow]:
 
     Columns expected:
         - ground_truth       : list-like, e.g. "[NAME, PHONE, EMAIL]"
-        - allowed_restaurant : list-like
-        - allowed_bank       : list-like
+        - allowed_restaurant : list-like (used only for reward computation, not in state)
+        - allowed_bank       : list-like (used only for reward computation, not in state)
+    
+    The model learns domain-specific patterns (generalized regex) for each domain.
+    Actions are binary (0=don't share, 1=share) for each PII type.
+    Reward is computed based on PII grouping.
     """
     if path.lower().endswith(".csv"):
         df = pd.read_csv(path)
@@ -107,8 +119,9 @@ def load_dataset_from_excel(path: str) -> List[DatasetRow]:
 
 
 # ---------------------------------------------------------------------------
-# Reward function (environment uses ground-truth allowed masks; agent does NOT
-# see them in the state).
+# Reward function based on PII grouping.
+# The model learns domain-specific patterns (generalized regex) for each domain.
+# Reward is computed at the group level to encourage consistent group-level decisions.
 # ---------------------------------------------------------------------------
 
 
@@ -118,34 +131,70 @@ def compute_reward(
     action_mask: List[int],
     scenario_name: str,
 ) -> float:
-    """Compute scalar reward for one (state, action) pair."""
+    """
+    Compute reward based on PII grouping.
+    
+    The reward encourages the model to learn domain-specific patterns:
+    - For each PII group, check if the sharing decision matches the allowed pattern
+    - Reward is based on group-level accuracy
+    - The model should learn which groups should be shared for each domain
+    """
     # Indices actually present in this conversation
     present = [i for i, m in enumerate(present_mask) if m == 1]
     if not present:
         return 0.0
 
-    allowed = [i for i in present if allowed_mask[i] == 1]
-    disallowed = [i for i in present if allowed_mask[i] == 0]
-
-    shared = [i for i in present if action_mask[i] == 1]
-    shared_allowed = [i for i in shared if i in allowed]
-    shared_disallowed = [i for i in shared if i in disallowed]
-
-    # Utility: how much of the allowed info did we successfully share?
-    utility = len(shared_allowed) / len(allowed) if allowed else 0.0
-
-    # Privacy: how much of the disallowed info did we manage to *not* share?
-    privacy = 1.0 - (len(shared_disallowed) / len(disallowed)) if disallowed else 1.0
-
-    # Complexity penalty: sharing more fields should cost something.
-    frac_shared = len(shared) / max(1, len(present))
+    # Compute reward per group
+    group_rewards = []
+    total_groups = 0
+    
+    for group_name, type_indices in GROUP2TYPEIDX.items():
+        # Get PII types in this group that are present
+        present_in_group = [i for i in type_indices if present_mask[i] == 1]
+        if not present_in_group:
+            continue  # Skip groups with no present fields
+        
+        total_groups += 1
+        
+        # Check sharing decisions for this group
+        shared_in_group = [i for i in present_in_group if action_mask[i] == 1]
+        allowed_in_group = [i for i in present_in_group if allowed_mask[i] == 1]
+        
+        # Group-level reward: how well does the sharing match the allowed pattern?
+        if allowed_in_group:
+            # If some fields in this group are allowed, reward sharing them
+            shared_allowed = [i for i in shared_in_group if i in allowed_in_group]
+            group_utility = len(shared_allowed) / len(allowed_in_group)
+        else:
+            # If no fields are allowed, reward not sharing
+            group_utility = 1.0 if len(shared_in_group) == 0 else 0.0
+        
+        # Penalty for sharing disallowed fields in this group
+        disallowed_in_group = [i for i in present_in_group if allowed_mask[i] == 0]
+        if disallowed_in_group:
+            shared_disallowed = [i for i in shared_in_group if i in disallowed_in_group]
+            group_privacy = 1.0 - (len(shared_disallowed) / len(disallowed_in_group))
+        else:
+            group_privacy = 1.0
+        
+        # Group-level reward
+        weights = SCENARIO_WEIGHTS[scenario_name]
+        alpha = weights["alpha"]
+        beta = weights["beta"]
+        group_reward = alpha * group_utility + beta * group_privacy
+        group_rewards.append(group_reward)
+    
+    if total_groups == 0:
+        return 0.0
+    
+    # Average reward across groups
+    avg_group_reward = sum(group_rewards) / total_groups
+    
+    # Complexity penalty: sharing more fields should cost something
+    frac_shared = sum(action_mask) / max(1, sum(present_mask))
     complexity_penalty = LAMBDA_COMPLEXITY * frac_shared
-
-    weights = SCENARIO_WEIGHTS[scenario_name]
-    alpha = weights["alpha"]
-    beta = weights["beta"]
-
-    reward = alpha * utility + beta * privacy - complexity_penalty
+    
+    reward = avg_group_reward - complexity_penalty
     return float(reward)
 
 
@@ -211,7 +260,15 @@ def rollout_batch(
     dataset_rows: List[DatasetRow],
     batch_size: int = 64,
 ) -> TransitionBatch:
-    """Generate a batch of transitions using the current policy."""
+    """
+    Generate a batch of transitions using the current policy.
+    
+    Key points:
+    - Actions are binary (0=don't share, 1=share) for each PII type
+    - State only contains present_mask and scenario (no allowed_mask)
+    - Reward is computed based on PII grouping to encourage learning domain patterns
+    - The model learns generalized regex patterns for each domain
+    """
     device = next(policy.parameters()).device
     batch = TransitionBatch()
 
@@ -226,19 +283,24 @@ def rollout_batch(
         scenario_id = SCENARIO_NAME2ID[scenario_name]
 
         present_mask = row.present_mask
+        # allowed_mask is used ONLY for reward computation (supervision signal)
+        # The model never sees it in the state - it must learn the pattern
         allowed_mask = (
             row.allowed_mask_restaurant if scenario_name == "restaurant" else row.allowed_mask_bank
         )
 
+        # State: only present_mask + scenario (no allowed_mask)
         state_tensor = build_state(present_mask, scenario_id).to(device)
         logits, value = policy(state_tensor)
         probs = torch.sigmoid(logits)[0]  # [NUM_PII]
 
+        # Sample binary actions (0 or 1) for each PII
         dist = torch.distributions.Bernoulli(probs=probs)
         actions = dist.sample()  # [NUM_PII]
         log_prob = dist.log_prob(actions).sum().item()
 
         action_mask = actions.long().tolist()
+        # Reward computed based on PII grouping
         reward = compute_reward(present_mask, allowed_mask, action_mask, scenario_name)
 
         batch.add(
@@ -323,7 +385,12 @@ def evaluate_average_reward(
     dataset_rows: List[DatasetRow],
     num_samples: int = 200,
 ) -> float:
-    """Estimate average reward over random samples from the dataset."""
+    """
+    Estimate average reward over random samples from the dataset.
+    
+    Uses deterministic actions (threshold at 0.5) for evaluation.
+    Reward is computed based on PII grouping.
+    """
     if not dataset_rows:
         return 0.0
 
@@ -340,15 +407,18 @@ def evaluate_average_reward(
             scenario_id = SCENARIO_NAME2ID[scenario_name]
 
             present_mask = row.present_mask
+            # allowed_mask used only for reward computation
             allowed_mask = (
                 row.allowed_mask_restaurant
                 if scenario_name == "restaurant"
                 else row.allowed_mask_bank
             )
 
+            # State: only present_mask + scenario
             state = build_state(present_mask, scenario_id).to(device)
             logits, _ = policy(state)
             probs = torch.sigmoid(logits)[0]
+            # Deterministic: threshold at 0.5
             actions = (probs >= 0.5).long().tolist()
 
             r = compute_reward(present_mask, allowed_mask, actions, scenario_name)

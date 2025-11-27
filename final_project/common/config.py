@@ -36,8 +36,9 @@ NUM_PII: int = len(PII_TYPES)
 
 # Logical groupings of PII types – the agent acts per-PII, but we still
 # use these groups when printing decisions so the output is easier to read.
+# DATE/DOB is added to identity group as it's often used for identity verification.
 GROUPS: Dict[str, List[str]] = {
-    "identity": ["NAME"],
+    "identity": ["NAME", "DATE/DOB"],
     "contact": ["PHONE", "EMAIL"],
     "financial": ["SSN", "CREDIT_CARD"],
     "network": ["IP"],
@@ -75,6 +76,9 @@ SCENARIO_WEIGHTS = {
 # Global coefficient for number-of-fields shared.
 LAMBDA_COMPLEXITY: float = 0.05
 
+# Number of actions for group-based approaches (0=none, 1=share all, 2=share subset)
+NUM_ACTIONS: int = 3
+
 __all__ = [
     "PII_TYPES",
     "TYPE2IDX",
@@ -86,4 +90,5 @@ __all__ = [
     "NUM_SCENARIOS",
     "SCENARIO_WEIGHTS",
     "LAMBDA_COMPLEXITY",
+    "NUM_ACTIONS",
 ]
