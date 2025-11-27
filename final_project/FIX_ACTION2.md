@@ -46,14 +46,14 @@ for each PII in group:
 - Policy outputs: `group_logits = [0.1, 0.8, 0.1]` (action 2 selected)
 - Policy outputs: `pii_logits = [2.0, -1.0]` (PHONE=2.0, EMAIL=-1.0)
 - Action 2 → sigmoid(2.0)=0.88, sigmoid(-1.0)=0.27
-- With threshold=0.5 → Share PHONE only ✅
+- With threshold=0.5 → Share PHONE only 
 
 ## Benefits
 
-✅ **Works during inference** - No `allowed_mask` needed!
-✅ **Learnable** - Model learns which PII to share for each domain
-✅ **Per-PII granularity** - Can make fine-grained decisions within groups
-✅ **Backward compatible** - Action 0 and 1 unchanged
+ **Works during inference** - No `allowed_mask` needed!
+ **Learnable** - Model learns which PII to share for each domain
+ **Per-PII granularity** - Can make fine-grained decisions within groups
+ **Backward compatible** - Action 0 and 1 unchanged
 
 ## Testing
 

@@ -105,7 +105,7 @@ def main():
     # Compare
     for domain in ["restaurant", "bank"]:
         print(f"\n{'='*80}")
-        print(f"📊 {domain.upper()} Domain")
+        print(f" {domain.upper()} Domain")
         print("="*80)
         
         dataset_common = dataset_patterns[domain]["common"]
@@ -113,7 +113,7 @@ def main():
         expected_set = expected[domain]
         
         print(f"\n📋 Dataset pattern (all unique PII types): {', '.join(sorted(dataset_common))}")
-        print(f"✅ Expected pattern: {', '.join(sorted(expected_set))}")
+        print(f" Expected pattern: {', '.join(sorted(expected_set))}")
         print(f"🤖 Model learned: {', '.join(sorted(model_shared))}")
         
         # Check what's missing
@@ -126,10 +126,10 @@ def main():
             print(f"➕ Model EXTRA: {', '.join(sorted(extra))}")
         
         if not missing and not extra:
-            print("✅ Perfect match!")
+            print(" Perfect match!")
         
         # Show frequencies
-        print(f"\n📊 Dataset frequencies:")
+        print(f"\n Dataset frequencies:")
         for pii in sorted(expected_set):
             count = dataset_patterns[domain]["all"].get(pii, 0)
             print(f"  {pii}: {count} times")

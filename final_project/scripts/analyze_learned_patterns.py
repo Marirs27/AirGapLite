@@ -36,7 +36,7 @@ def analyze_learned_patterns(
     
     try:
         policy.load_state_dict(torch.load(model_path, map_location='cpu'))
-        print(f"✅ Loaded {algorithm.upper()} model from: {model_path}")
+        print(f" Loaded {algorithm.upper()} model from: {model_path}")
     except Exception as e:
         print(f"❌ Error loading model: {e}")
         print("💡 Training a model first...")
@@ -86,7 +86,7 @@ def print_learned_patterns(results: Dict[str, Dict]):
     print("="*80)
     
     for domain in ["restaurant", "bank"]:
-        print(f"\n📊 {domain.upper()} Domain:")
+        print(f"\n {domain.upper()} Domain:")
         print("-" * 80)
         
         probs = results[domain]["probs"]
@@ -104,7 +104,7 @@ def print_learned_patterns(results: Dict[str, Dict]):
         not_shared_pii = []
         
         for pii_type, logit, prob, action in pii_with_data:
-            decision = "✅ SHARE" if action == 1 else "❌ DON'T SHARE"
+            decision = " SHARE" if action == 1 else "❌ DON'T SHARE"
             logit_str = f"{logit:.3f}"
             prob_str = f"{prob:.3f}"
             
@@ -121,9 +121,9 @@ def print_learned_patterns(results: Dict[str, Dict]):
         print("─" * 80)
         
         if shared_pii:
-            print(f"✅ SHARE: {', '.join(shared_pii)}")
+            print(f" SHARE: {', '.join(shared_pii)}")
         else:
-            print("✅ SHARE: (none)")
+            print(" SHARE: (none)")
         
         if not_shared_pii:
             print(f"❌ DON'T SHARE: {', '.join(not_shared_pii)}")

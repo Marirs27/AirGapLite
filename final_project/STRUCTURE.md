@@ -30,7 +30,7 @@ final_project/
 │   ├── train.py                    # Unified training pipeline
 │   └── test.py                     # Unified testing pipeline
 │
-├── scripts/                         # 📊 ANALYSIS SCRIPTS
+├── scripts/                         #  ANALYSIS SCRIPTS
 │   └── compare_all.py              # Compare all algorithms
 │
 └── 690-Project-Dataset.csv          # Dataset
@@ -118,11 +118,11 @@ All algorithms import from `common/` - no duplication!
 
 ## 🎨 Benefits
 
-✅ **No Code Duplication**: Common code shared  
-✅ **Easy to Extend**: Add new algorithms easily  
-✅ **Consistent Interface**: Same API for all  
-✅ **Plug-and-Play**: Switch algorithms with one parameter  
-✅ **Maintainable**: Update common code once, all benefit  
+ **No Code Duplication**: Common code shared  
+ **Easy to Extend**: Add new algorithms easily  
+ **Consistent Interface**: Same API for all  
+ **Plug-and-Play**: Switch algorithms with one parameter  
+ **Maintainable**: Update common code once, all benefit  
 
 ## 📝 Example: Switching Algorithms
 

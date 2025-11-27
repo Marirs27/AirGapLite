@@ -82,9 +82,9 @@ class RulePolicy(nn.Module):
             threshold = min(threshold, 0.3)  # At most 0.3
         # "balanced" uses the provided threshold (default 0.5)
 
-        if deterministic:
+            if deterministic:
             actions = (probs >= threshold).long()
-        else:
+            else:
             dist = torch.distributions.Bernoulli(probs=probs)
             actions = dist.sample().long()
 

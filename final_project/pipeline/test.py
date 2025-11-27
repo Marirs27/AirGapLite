@@ -38,12 +38,12 @@ class EvaluationPipeline:
         """Load trained model."""
         self.policy.load_state_dict(torch.load(model_path))
         self.policy.eval()
-        print(f"✅ Loaded {self.algorithm_name.upper()} model from: {model_path}")
+        print(f" Loaded {self.algorithm_name.upper()} model from: {model_path}")
     
     def load_data(self, dataset_path: str):
         """Load dataset."""
         self.dataset_rows = self.load_dataset(dataset_path)
-        print(f"✅ Loaded {len(self.dataset_rows)} dataset rows")
+        print(f" Loaded {len(self.dataset_rows)} dataset rows")
     
     def evaluate_average_reward(self, num_samples: int = 200) -> float:
         """Evaluate average reward."""
@@ -208,7 +208,7 @@ def main():
                 else:
                     regex_pattern = "(none)"
                 
-                print(f"\n📊 {domain.upper()} Domain:")
+                print(f"\n {domain.upper()} Domain:")
                 print(f"   Regex: {regex_pattern}")
                 print(f"   Shared PII: {', '.join(shared_pii) if shared_pii else '(none)'}")
                 print(f"   Count: {len(shared_pii)} PII types")
@@ -218,7 +218,7 @@ def main():
                 if missing:
                     print(f"   ⚠️  Missing: {', '.join(sorted(missing))}")
                 elif model_set == expected_set:
-                    print(f"   ✅ Perfect match!")
+                    print(f"    Perfect match!")
         
         print("\n" + "="*80)
         return
@@ -235,7 +235,7 @@ def main():
     # Save results
     with open(args.output, 'w') as f:
         json.dump(results, f, indent=2)
-    print(f"\n✅ Evaluation results saved to: {args.output}")
+    print(f"\n Evaluation results saved to: {args.output}")
 
 
 if __name__ == "__main__":

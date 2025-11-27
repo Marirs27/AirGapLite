@@ -1,6 +1,6 @@
 # Quick Reference: Algorithm Comparison
 
-## 📊 MDP Summary
+##  MDP Summary
 
 | Component | Definition | Dimensions |
 |-----------|------------|------------|

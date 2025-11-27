@@ -62,7 +62,7 @@ class AlgorithmComparator:
             'training_time': training_time,
         }
         
-        print(f"✅ {algorithm.upper()} training completed in {training_time:.1f}s")
+        print(f" {algorithm.upper()} training completed in {training_time:.1f}s")
         print(f"   Final average reward: {final_reward:.4f}\n")
         
         return pipeline.policy
@@ -102,7 +102,7 @@ class AlgorithmComparator:
         ax.grid(True, alpha=0.3)
         plt.tight_layout()
         plt.savefig(save_path, dpi=300, bbox_inches='tight')
-        print(f"✅ Saved training curves to: {save_path}")
+        print(f" Saved training curves to: {save_path}")
         plt.close()
     
     def plot_utility_privacy_comparison(self, save_path: str = "comparison_utility_privacy.png"):
@@ -140,7 +140,7 @@ class AlgorithmComparator:
         
         plt.tight_layout()
         plt.savefig(save_path, dpi=300, bbox_inches='tight')
-        print(f"✅ Saved utility-privacy comparison to: {save_path}")
+        print(f" Saved utility-privacy comparison to: {save_path}")
         plt.close()
     
     def plot_performance_comparison(self, save_path: str = "comparison_performance.png"):
@@ -206,7 +206,7 @@ class AlgorithmComparator:
         
         plt.tight_layout()
         plt.savefig(save_path, dpi=300, bbox_inches='tight')
-        print(f"✅ Saved performance comparison to: {save_path}")
+        print(f" Saved performance comparison to: {save_path}")
         plt.close()
     
     def generate_comparison_table(self, save_path: str = "comparison_table.csv"):
@@ -235,7 +235,7 @@ class AlgorithmComparator:
         
         df = pd.DataFrame(data)
         df.to_csv(save_path, index=False)
-        print(f"✅ Saved comparison table to: {save_path}")
+        print(f" Saved comparison table to: {save_path}")
         print("\n" + df.to_string(index=False))
         
         return df
@@ -256,7 +256,7 @@ class AlgorithmComparator:
         
         with open(save_path, 'w') as f:
             json.dump(results_dict, f, indent=2)
-        print(f"✅ Saved results to: {save_path}")
+        print(f" Saved results to: {save_path}")
 
 
 def main():
@@ -310,7 +310,7 @@ def main():
     comparator.generate_comparison_table(output_dir / "comparison_table.csv")
     comparator.save_results(output_dir / "results.json")
     
-    print(f"\n✅ All comparisons saved to: {output_dir}/")
+    print(f"\n All comparisons saved to: {output_dir}/")
 
 
 if __name__ == "__main__":

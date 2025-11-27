@@ -113,7 +113,7 @@ def print_regex(results: dict, directive: str, domain: str = None):
             expected_set = expected[domain]
             model_set = set(r['shared_pii'])
             
-            print(f"\n📊 {domain.upper()} Domain:")
+            print(f"\n {domain.upper()} Domain:")
             print(f"   Regex: {r['regex']}")
             print(f"   Shared PII: {', '.join(r['shared_pii']) if r['shared_pii'] else '(none)'}")
             print(f"   Count: {r['count']} PII types")
@@ -123,7 +123,7 @@ def print_regex(results: dict, directive: str, domain: str = None):
             if missing:
                 print(f"   ⚠️  Missing: {', '.join(sorted(missing))}")
             elif model_set == expected_set:
-                print(f"   ✅ Perfect match!")
+                print(f"    Perfect match!")
     else:
         # Both domains
         for dom in ["restaurant", "bank"]:
@@ -132,7 +132,7 @@ def print_regex(results: dict, directive: str, domain: str = None):
                 expected_set = expected[dom]
                 model_set = set(r['shared_pii'])
                 
-                print(f"\n📊 {dom.upper()} Domain:")
+                print(f"\n {dom.upper()} Domain:")
                 print(f"   Regex: {r['regex']}")
                 print(f"   Shared PII: {', '.join(r['shared_pii']) if r['shared_pii'] else '(none)'}")
                 print(f"   Count: {r['count']} PII types")
@@ -142,7 +142,7 @@ def print_regex(results: dict, directive: str, domain: str = None):
                 if missing:
                     print(f"   ⚠️  Missing: {', '.join(sorted(missing))}")
                 elif model_set == expected_set:
-                    print(f"   ✅ Perfect match!")
+                    print(f"    Perfect match!")
     
     print("\n" + "="*80)
 
@@ -210,7 +210,7 @@ Examples:
             }
             with open(args.output, 'w') as f:
                 json.dump(output_data, f, indent=2)
-            print(f"\n✅ Results saved to: {args.output}")
+            print(f"\n Results saved to: {args.output}")
     else:
         print("\n❌ Failed to get regex patterns")
 

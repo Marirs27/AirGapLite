@@ -108,17 +108,17 @@ def print_probabilities(results: dict):
     print("="*80)
     
     # Summary
-    print("\n📊 Summary:")
+    print("\n Summary:")
     print("-" * 80)
     
-    print("\n✅ Restaurant Domain - Most Common PII:")
+    print("\n Restaurant Domain - Most Common PII:")
     rest_sorted = sorted(results['restaurant']['probabilities'].items(), 
                         key=lambda x: x[1], reverse=True)
     for pii, prob in rest_sorted[:5]:
         if prob > 0:
             print(f"   {pii:<15} {prob:.3f} ({results['restaurant']['counts'][pii]} times)")
     
-    print("\n✅ Bank Domain - Most Common PII:")
+    print("\n Bank Domain - Most Common PII:")
     bank_sorted = sorted(results['bank']['probabilities'].items(), 
                         key=lambda x: x[1], reverse=True)
     for pii, prob in bank_sorted[:5]:

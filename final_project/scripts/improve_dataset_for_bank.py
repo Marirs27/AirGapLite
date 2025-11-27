@@ -150,14 +150,14 @@ def improve_dataset(input_path: str, output_path: str, duplicate_factor: int = 2
     # Save improved dataset
     df.to_csv(output_path, index=False)
     
-    print(f"\n✅ Dataset improved!")
+    print(f"\n Dataset improved!")
     print(f"   Rows modified (allowed_bank): {improvements['total_changed']}")
     print(f"   DATE/DOB added: {improvements['dob_added']}")
     print(f"   SSN added: {improvements['ssn_added']}")
     print(f"   CREDIT_CARD added: {improvements['cc_added']}")
     print(f"   Rows duplicated: {improvements['rows_duplicated']}")
     print(f"   Total rows: {len(df)} (was {len(pd.read_csv(input_path))})")
-    print(f"\n📊 New training signal frequencies:")
+    print(f"\n New training signal frequencies:")
     
     # Analyze new frequencies
     bank_signals = {}
@@ -180,7 +180,7 @@ def improve_dataset(input_path: str, output_path: str, duplicate_factor: int = 2
         pct = (count / total * 100) if total > 0 else 0
         print(f"   {pii:<15} {count:>3} times ({pct:>5.1f}%)")
     
-    print(f"\n✅ Improved dataset saved to: {output_path}")
+    print(f"\n Improved dataset saved to: {output_path}")
 
 
 def main():
@@ -214,7 +214,7 @@ def main():
         backup_path = input_path.parent / f"{input_path.stem}-backup.csv"
         df_backup = pd.read_csv(input_path)
         df_backup.to_csv(backup_path, index=False)
-        print(f"✅ Backup created: {backup_path}")
+        print(f" Backup created: {backup_path}")
     
     improve_dataset(str(input_path), str(output_path), duplicate_factor=args.duplicate)
 

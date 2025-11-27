@@ -20,7 +20,7 @@ final_project/
 │   ├── train.py              # Training pipeline (with convergence)
 │   └── test.py               # Testing pipeline
 │
-└── scripts/                   # 📊 Analysis scripts
+└── scripts/                   #  Analysis scripts
     └── compare_all.py        # Compare all algorithms
 ```
 
@@ -76,11 +76,28 @@ python pipeline/train.py \
     --max_iters 200
 ```
 
-## 📊 Available Algorithms
+##  Available Algorithms
 
-- **grpo**: Per-PII binary actions with group-based rewards
-- **groupedppo**: Group-based actions (3 per group) with PPO
-- **vanillarl**: Group-based actions with REINFORCE
+All algorithms use **per-PII binary actions** (0=don't share, 1=share) for each of the 11 PII types:
+- **grpo**: Per-PII binary actions with group-based rewards + PPO-style updates with KL regularization
+- **groupedppo**: Per-PII binary actions with group-based rewards + PPO with clipping
+- **vanillarl**: Per-PII binary actions with group-based rewards + REINFORCE (simplest)
+
+### MDP State-Action Space
+
+**State**: `[present_mask (11), scenario_one_hot (2)]` = 13 dimensions
+- `present_mask`: Binary vector indicating which PII types are present (NAME, PHONE, EMAIL, DATE/DOB, company, location, IP, SSN, CREDIT_CARD, age, sex)
+- `scenario_one_hot`: One-hot encoding of domain (restaurant=[1,0], bank=[0,1])
+- **Important**: The model NEVER sees `allowed_mask` in the state - it must learn domain-specific patterns from rewards
+
+**Action**: Binary vector of length 11
+- Each element: 0 (don't share) or 1 (share) for each PII type
+- Example: `[0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]` means share PHONE and EMAIL only
+
+**Reward**: Group-based reward computation
+- Reward computed per PII group (identity, contact, financial, network, org, demographic)
+- Formula: `R = α·utility + β·privacy - complexity_penalty`
+- Domain weights: Restaurant (α=0.6, β=0.4), Bank (α=0.7, β=0.3)
 
 ## 📈 Outputs
 
@@ -115,3 +132,36 @@ All algorithms share:
 - `common/mdp.py`: State building, rewards, actions
 
 Update once, all algorithms benefit!
+
+## 📖 Documentation
+
+- **`HOW_TO_RUN.md`**: Complete guide on running all code, scripts, and workflows
+- **`ALGORITHM_EXPLANATION.md`**: Detailed explanation of MDP, algorithms, and training flow
+- **`STRUCTURE.md`**: Code structure and organization
+
+## 📝 Latest Updates
+
+### State-Action Space (All Algorithms)
+- **State**: `[present_mask (11), scenario_one_hot (2)]` = 13 dimensions
+  - `present_mask`: Binary vector for 11 PII types (NAME, PHONE, EMAIL, DATE/DOB, company, location, IP, SSN, CREDIT_CARD, age, sex)
+  - `scenario_one_hot`: Domain encoding (restaurant=[1,0], bank=[0,1])
+  - **No `allowed_mask` in state** - model learns patterns from rewards
+
+- **Action**: Binary vector of length 11
+  - Each element: 0 (don't share) or 1 (share) for each PII type
+  - All algorithms (GRPO, GroupedPPO, VanillaRL) use the same per-PII binary action space
+
+- **Reward**: Group-based computation
+  - Computed per PII group (identity, contact, financial, network, org, demographic)
+  - Formula: `R = α·utility + β·privacy - complexity_penalty`
+  - Domain weights: Restaurant (α=0.6, β=0.4), Bank (α=0.7, β=0.3)
+
+### Training Pipeline Features
+- **Convergence Detection**: Automatic stopping when reward stabilizes
+- **Unified Interface**: Same training/test commands for all algorithms
+- **Directive System**: Control utility-privacy tradeoff with `--directive` (strictly/balanced/accurately)
+
+### Testing Pipeline Features
+- **Regex Extraction**: Get learned patterns with `--get-regex` flag
+- **Domain Evaluation**: Separate metrics for restaurant and bank domains
+- **Utility-Privacy Metrics**: Comprehensive evaluation of sharing decisions

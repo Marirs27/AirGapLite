@@ -1,6 +1,6 @@
 # Algorithm Explanations: MDP, Training, and Flow
 
-## 📊 MDP (Markov Decision Process) Definition
+##  MDP (Markov Decision Process) Definition
 
 ### State (s)
 **State vector**: `[present_mask (11 values), scenario_one_hot (2 values)]`
@@ -22,14 +22,10 @@
 - **Example**: `[0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]` means share PHONE and EMAIL only
 
 #### GroupedPPO & VanillaRL Algorithms
-- **Action space**: Dictionary of group actions
-- **Each group** (identity, contact, financial, network, org, demographic) gets one of 3 actions:
-  - **0**: Share none from this group
-  - **1**: Share all present PII from this group
-  - **2**: Share learned subset from this group (based on per-PII logits)
-- **Per-PII logits**: The policy outputs logits for each PII type within each group. When action 2 is selected, these logits determine which PII to share (via sigmoid threshold).
-- **Example**: `{"contact": 1, "financial": 0, "identity": 2, ...}`
-- **Key**: Action 2 is **learnable** - the model learns which PII to share without needing `allowed_mask` during inference!
+- **Action space**: Binary vector of length 11 (same as GRPO)
+- **Each element**: 0 (don't share) or 1 (share) for each PII type
+- **Example**: `[0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]` means share PHONE and EMAIL only
+- **Note**: All three algorithms (GRPO, GroupedPPO, VanillaRL) now use the same per-PII binary action space. The difference is in the training update method (PPO vs REINFORCE).
 
 ### Reward (r)
 
@@ -165,28 +161,27 @@ Bernoulli(11)      V(s)
 ```
 Input: [present_mask (11), scenario_one_hot (2)]  →  State (13 dim)
          ↓
-    [FC(64) → Tanh → FC(64) → Tanh]  →  Shared Encoder
+    [FC(64) → ReLU → FC(64) → ReLU]  →  Shared Encoder
          ↓
-    ┌─────────────────────────────────┐
-    │                                 │
-Group Heads (6 groups)          Value Heads (6 groups)
-    │                                 │
-    ↓                                 ↓
-Categorical(3) per group      V(s, g) per group
+    ┌─────────────────┐
+    │                 │
+Policy Head (11)   Value Head (1)
+    │                 │
+    ↓                 ↓
+Bernoulli(11)      V(s)
 ```
 
 ### Policy Network
 - **Shared encoder**: 2-layer MLP (13 → 64 → 64)
-- **Group policy heads**: One Linear(64 → 3) per group
-- **Group value heads**: One Linear(64 → 1) per group
-- **6 groups**: identity, contact, financial, network, org, demographic
+- **Policy head**: Linear(64 → 11) outputs Bernoulli logits for each PII
+- **Value head**: Linear(64 → 1) outputs state value V(s)
+- **Same architecture as GRPO** - difference is in the training update method
 
 ### Action Selection
-- For each group with present PII:
-  - Compute logits: `logits = group_head(encoder(state))`
-  - Compute probabilities: `probs = softmax(logits)`
-  - Sample or argmax: `action ∈ {0, 1, 2}`
-- Result: Dictionary `{group_name: action}`
+- For each PII type independently:
+  - Compute probability: `p = sigmoid(logit)`
+  - Sample or threshold: `action = 1 if p >= threshold else 0`
+- Result: Binary vector of length 11 (same as GRPO)
 
 ### Training Process
 
@@ -194,33 +189,33 @@ Categorical(3) per group      V(s, g) per group
    ```python
    for each batch:
        sample dataset row
-       sample scenario
-       build state
-       for each group with present PII:
-           policy(state) → logits (3), value (1) per group
-           sample action from Categorical(logits)
-           apply_group_action() → which PII to share
-           compute_group_reward() → reward for this group
+       sample scenario (restaurant/bank)
+       build state = [present_mask, scenario_one_hot]
+       policy(state) → logits (11), value (1)
+       sample actions from Bernoulli(logits)
+       compute reward based on group-level matching
    ```
 
 2. **Update** (PPO with clipping):
    ```python
-   for each group transition:
-       ratio = exp(new_log_prob - old_log_prob)
-       surr1 = ratio * advantage
-       surr2 = clip(ratio, 1-ε, 1+ε) * advantage
-       policy_loss = -min(surr1, surr2)  # Clipped PPO
-       value_loss = MSE(new_value, return)
-       entropy_bonus = entropy(probs)
-       kl_penalty = KL(new_probs || old_probs)
-       loss = policy_loss + value_loss - entropy + kl_penalty
+   advantages = rewards - old_values
+   ratio = exp(new_log_prob - old_log_prob)
+   surr1 = ratio * advantages
+   surr2 = clip(ratio, 1-ε, 1+ε) * advantages
+   policy_loss = -min(surr1, surr2)  # Clipped PPO
+   value_loss = MSE(new_values, rewards)
+   entropy_bonus = entropy(probs)
+   kl_penalty = KL(new_probs || old_probs)
+   loss = policy_loss + value_loss - entropy + kl_penalty
    ```
 
 3. **Key Features**:
-   - Group-level actions (3 per group)
-   - Per-group value functions V(s, g)
+   - Per-PII binary decisions (same as GRPO)
+   - Group-based rewards (encourages learning patterns)
+   - Value function for advantage estimation
    - PPO clipping prevents large updates
    - Entropy bonus encourages exploration
+   - KL regularization prevents large policy updates
 
 ### Detailed Flow
 ```
@@ -235,49 +230,50 @@ Categorical(3) per group      V(s, g) per group
    
 3. POLICY FORWARD:
    state → MLP(64) → hidden(64)
-   For each group:
-     hidden → group_head(3) → logits[3]
-     hidden → value_head(1) → value
+   hidden → policy_head(11) → logits[11]
+   logits → sigmoid → probs[11] = [0.01, 0.98, 0.97, ..., 0.85]
    
-4. SAMPLE ACTIONS (per group):
-   "contact" group (PHONE, EMAIL):
-     logits = [2.1, 3.5, 1.2]  # 3 actions
-     probs = softmax([2.1, 3.5, 1.2]) = [0.15, 0.75, 0.10]
-     Sample: action = 1  # "share all present"
+4. SAMPLE ACTIONS:
+   Sample from Bernoulli(probs) → actions = [0, 1, 1, 0, ..., 1]
+   Meaning: Don't share NAME, Share PHONE, Share EMAIL, ..., Share SSN
    
-   "financial" group (SSN):
-     logits = [1.0, 2.5, 3.0]
-     probs = [0.10, 0.25, 0.65]
-     Sample: action = 2  # "share allowed subset"
+5. COMPUTE REWARD (group-based):
+   For "contact" group (PHONE, EMAIL):
+     - present: [PHONE, EMAIL]
+     - shared: [PHONE, EMAIL]  (both shared)
+     - allowed: [PHONE, EMAIL]  (both allowed)
+     - utility = 2/2 = 1.0
+     - privacy = 1.0 (no disallowed shared)
+     - group_reward = 0.7*1.0 + 0.3*1.0 = 1.0
    
-5. APPLY ACTIONS:
-   "contact" action=1 → share all present → [PHONE, EMAIL]
-   "financial" action=2 → share allowed subset → [SSN] (allowed)
-   "identity" action=0 → share none → []
-   
-6. COMPUTE REWARD (per group):
-   "contact" group:
-     - shared: [PHONE, EMAIL]
-     - allowed: [PHONE, EMAIL]
-     - utility = 2/2 = 1.0, privacy = 1.0
-     - reward = 0.7*1.0 + 0.3*1.0 = 1.0
-   
-   "financial" group:
-     - shared: [SSN]
-     - allowed: [SSN]
+   For "financial" group (SSN):
+     - present: [SSN]
+     - shared: [SSN]  (shared)
+     - allowed: [SSN]  (allowed)
      - utility = 1/1 = 1.0, privacy = 1.0
-     - reward = 1.0
+     - group_reward = 1.0
    
-7. UPDATE (PPO with clipping):
-   For each group transition:
-     ratio = exp(new_log_prob - old_log_prob)
-     surr1 = ratio * advantage
-     surr2 = clip(ratio, 0.8, 1.2) * advantage
-     policy_loss = -min(surr1, surr2)  # Clipped!
-     value_loss = MSE(value, reward)
-     entropy_bonus = entropy(probs)
-     kl_penalty = KL(new || old)
-     loss = policy_loss + value_loss - entropy + kl_penalty
+   For "identity" group (NAME):
+     - present: [NAME]
+     - shared: []  (not shared)
+     - allowed: []  (not allowed)
+     - utility = 1.0 (correctly didn't share)
+     - privacy = 1.0
+     - group_reward = 1.0
+   
+   reward = mean([1.0, 1.0, 1.0, ...]) - complexity_penalty
+   
+6. UPDATE (PPO with clipping):
+   advantages = reward - value_baseline
+   ratio = exp(new_log_prob - old_log_prob)
+   surr1 = ratio * advantages
+   surr2 = clip(ratio, 0.8, 1.2) * advantages
+   policy_loss = -min(surr1, surr2)  # Clipped!
+   value_loss = MSE(value, reward)
+   entropy_bonus = entropy(probs)
+   kl_penalty = KL(new_probs || old_probs)
+   loss = policy_loss + value_loss - entropy + kl_penalty
+   → backprop → update weights
 ```
 
 ---
@@ -290,18 +286,18 @@ Input: [present_mask (11), scenario_one_hot (2)]  →  State (13 dim)
          ↓
     [FC(64) → Tanh → FC(64) → Tanh]  →  Shared Encoder
          ↓
-    Group Heads (6 groups)
+    Policy Head (11)
          ↓
-Categorical(3) per group
+Bernoulli(11)
 ```
 
 ### Policy Network
 - **Shared encoder**: 2-layer MLP (13 → 64 → 64)
-- **Group policy heads**: One Linear(64 → 3) per group
-- **No value function** (simpler than GroupedPPO)
+- **Policy head**: Linear(64 → 11) outputs Bernoulli logits for each PII
+- **No value function** (simpler than GRPO/GroupedPPO)
 
 ### Action Selection
-- Same as GroupedPPO: Dictionary of group actions {0, 1, 2}
+- Same as GRPO/GroupedPPO: Binary vector of length 11 (per-PII decisions)
 
 ### Training Process
 
@@ -309,42 +305,58 @@ Categorical(3) per group
    ```python
    for each batch:
        sample dataset row
-       sample scenario
-       build state
-       for each group with present PII:
-           policy(state) → logits (3) per group
-           sample action from Categorical(logits)
-           apply_group_action() → which PII to share
-           compute_group_reward() → reward for this group
+       sample scenario (restaurant/bank)
+       build state = [present_mask, scenario_one_hot]
+       policy(state) → logits (11)
+       sample actions from Bernoulli(logits)
+       compute reward based on group-level matching
    ```
 
 2. **Update** (Simple REINFORCE):
    ```python
    advantages = (rewards - mean(rewards)) / std(rewards)  # Normalized
    for each transition:
-       log_prob = log π(action | state, group)
+       log_prob = log π(actions | state)  # Sum over all PII
        loss = -log_prob * advantage  # REINFORCE
    ```
 
 3. **Key Features**:
    - Simplest algorithm (no value function)
+   - Per-PII binary decisions (same as GRPO/GroupedPPO)
+   - Group-based rewards (encourages learning patterns)
    - REINFORCE policy gradient
    - Normalized rewards as advantages
    - No clipping or KL regularization
 
 ### Detailed Flow
 ```
-1-5. SAME AS GroupedPPO (sample, build state, forward, sample actions, apply)
-
-6. COMPUTE REWARD (per group):
-   Same as GroupedPPO - per-group rewards
-
-7. UPDATE (Simple REINFORCE):
+1. SAMPLE EXPERIENCE:
+   Dataset Row: present=[NAME,EMAIL,PHONE,SSN], allowed_bank=[EMAIL,PHONE,SSN]
+   Scenario: "bank"
+   
+2. BUILD STATE:
+   present_mask = [1,1,1,0,0,0,0,1,0,0,0]  # NAME,PHONE,EMAIL,SSN
+   scenario_one_hot = [0,1]  # bank
+   state = [1,1,1,0,0,0,0,1,0,0,0, 0,1]  # 13 dim
+   
+3. POLICY FORWARD:
+   state → MLP(64) → hidden(64)
+   hidden → policy_head(11) → logits[11]
+   logits → sigmoid → probs[11] = [0.01, 0.98, 0.97, ..., 0.85]
+   
+4. SAMPLE ACTIONS:
+   Sample from Bernoulli(probs) → actions = [0, 1, 1, 0, ..., 1]
+   Meaning: Don't share NAME, Share PHONE, Share EMAIL, ..., Share SSN
+   
+5. COMPUTE REWARD (group-based):
+   Same as GRPO/GroupedPPO - per-group rewards, then averaged
+   
+6. UPDATE (Simple REINFORCE):
    For all transitions:
      advantages = (rewards - mean(rewards)) / std(rewards)  # Normalize
    
    For each transition:
-     log_prob = log π(action | state, group)
+     log_prob = log π(actions | state)  # Sum over all PII
      loss = -log_prob * advantage  # Simple REINFORCE
    
    No value function, no clipping, no KL penalty - just gradient!
@@ -382,12 +394,10 @@ For each sample in batch:
 │   └─ hidden → policy_head → actions
 │
 ├─ 5. Sample actions:
-│   ├─ GRPO: Sample 11 binary actions from Bernoulli
-│   └─ GroupedPPO/VanillaRL: Sample 1 action per group from Categorical
+│   └─ All algorithms: Sample 11 binary actions from Bernoulli (per-PII)
 │
 ├─ 6. Apply actions:
-│   ├─ GRPO: actions directly = which PII to share
-│   └─ GroupedPPO/VanillaRL: apply_group_action() → which PII to share
+│   └─ All algorithms: actions directly = which PII to share
 │
 └─ 7. Compute reward:
     ├─ Compare shared PII vs allowed_mask
@@ -463,34 +473,35 @@ For each sample in batch:
 
 | Aspect | GRPO | GroupedPPO | VanillaRL |
 |--------|------|------------|-----------|
-| **Action Space** | 11 binary (per-PII) | 6 groups × 3 actions | 6 groups × 3 actions |
-| **Policy Output** | Bernoulli(11) | Categorical(3) per group | Categorical(3) per group |
-| **Value Function** | Yes (1 head) | Yes (6 heads, per-group) | No |
-| **Update Method** | PPO + KL reg | PPO + clipping | REINFORCE |
-| **Complexity** | Medium | High | Low |
-| **Advantages** | Per-PII control | Group-level decisions | Simple, fast |
-| **Reward** | Group-based | Per-group | Per-group |
+| **Action Space** | 11 binary (per-PII) | 11 binary (per-PII) | 11 binary (per-PII) |
+| **Policy Output** | Bernoulli(11) | Bernoulli(11) | Bernoulli(11) |
+| **Value Function** | Yes (1 head) | Yes (1 head) | No |
+| **Update Method** | PPO + KL reg | PPO + clipping + entropy + KL | REINFORCE |
+| **Complexity** | Medium | Medium | Low |
+| **Advantages** | Per-PII control, KL regularization | Per-PII control, PPO clipping | Simple, fast |
+| **Reward** | Group-based | Group-based | Group-based |
 
 ---
 
 ## 🎯 Key Differences
 
 ### GRPO
-- **Granularity**: Per-PII decisions (most fine-grained)
+- **Granularity**: Per-PII decisions
 - **Learning**: Learns which individual PII types to share
 - **Output**: Binary vector `[0,1,1,0,...]` for each PII
+- **Update**: PPO-style with KL regularization
 
 ### GroupedPPO
-- **Granularity**: Group-level decisions
-- **Learning**: Learns group-level sharing patterns
-- **Output**: Dictionary `{"contact": 1, "financial": 0, ...}`
-- **Advanced**: Value function + PPO clipping
+- **Granularity**: Per-PII decisions (same as GRPO)
+- **Learning**: Learns which individual PII types to share
+- **Output**: Binary vector `[0,1,1,0,...]` for each PII
+- **Update**: PPO with clipping + entropy bonus + KL regularization
 
 ### VanillaRL
-- **Granularity**: Group-level decisions (same as GroupedPPO)
-- **Learning**: Same as GroupedPPO but simpler
-- **Output**: Dictionary `{"contact": 1, "financial": 0, ...}`
-- **Simpler**: No value function, just REINFORCE
+- **Granularity**: Per-PII decisions (same as GRPO/GroupedPPO)
+- **Learning**: Learns which individual PII types to share
+- **Output**: Binary vector `[0,1,1,0,...]` for each PII
+- **Update**: Simple REINFORCE (no value function, no clipping, no KL)
 
 ---
 
@@ -512,17 +523,21 @@ for each PII group:
 reward = mean(group_rewards)  # Average across groups
 ```
 
-### For GroupedPPO & VanillaRL (Per-group)
+### For All Algorithms (Group-based)
 ```python
-for each group:
-    action = policy selects {0, 1, or 2}
-    shared_indices = apply_group_action(action, present, allowed)
+# All algorithms use the same group-based reward computation
+for each PII group:
+    present_in_group = PII types in group that are present
+    shared_in_group = PII types in group that were shared (from per-PII actions)
+    allowed_in_group = PII types in group that are allowed
     
-    utility = |shared_allowed| / |allowed|
-    privacy = 1 - |shared_disallowed| / |disallowed|
+    utility = |shared_allowed| / |allowed|  # How much allowed was shared
+    privacy = 1 - |shared_disallowed| / |disallowed|  # How much disallowed was NOT shared
     
-    reward = α·utility + β·privacy - complexity_penalty
-    # This reward is for THIS group only
+    group_reward = α·utility + β·privacy - complexity_penalty
+    group_rewards.append(group_reward)
+
+reward = mean(group_rewards)  # Average across groups
 ```
 
 ---

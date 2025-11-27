@@ -77,7 +77,7 @@ def analyze_with_directives(
     
     try:
         policy.load_state_dict(torch.load(model_path, map_location='cpu'))
-        print(f"✅ Loaded {algorithm.upper()} model from: {model_path}")
+        print(f" Loaded {algorithm.upper()} model from: {model_path}")
     except Exception as e:
         print(f"❌ Error loading model: {e}")
         return None
@@ -176,7 +176,7 @@ def print_analysis(results: Dict):
     
     for domain in ["restaurant", "bank"]:
         print(f"\n{'='*80}")
-        print(f"📊 {domain.upper()} Domain")
+        print(f" {domain.upper()} Domain")
         print("="*80)
         
         # Show learned probabilities

@@ -60,7 +60,7 @@ class TrainingPipeline:
         """Load dataset."""
         print(f"Loading dataset from: {dataset_path}")
         self.dataset_rows = self.load_dataset(dataset_path)
-        print(f"✅ Loaded {len(self.dataset_rows)} rows")
+        print(f" Loaded {len(self.dataset_rows)} rows")
     
     def train(self, num_iters: int = None, batch_size: int = 64, log_every: int = 10, 
               convergence_threshold: float = 0.001, patience: int = 20, max_iters: int = 1000):
@@ -126,27 +126,27 @@ class TrainingPipeline:
                         print(f" (no improvement: {no_improvement_count}/{patience})")
                         
                         if no_improvement_count >= patience:
-                            print(f"\n✅ Converged at iteration {it} (no improvement for {patience} evaluations)")
+                            print(f"\n Converged at iteration {it} (no improvement for {patience} evaluations)")
                             break
                 else:
                     print()
         
         if use_convergence and no_improvement_count < patience:
-            print(f"\n✅ Training completed (reached max iterations: {max_iters})")
+            print(f"\n Training completed (reached max iterations: {max_iters})")
         elif not use_convergence:
-            print(f"\n✅ Training completed!")
+            print(f"\n Training completed!")
     
     def save_model(self, save_path: str):
         """Save trained model."""
         Path(save_path).parent.mkdir(parents=True, exist_ok=True)
         torch.save(self.policy.state_dict(), save_path)
-        print(f"✅ Model saved to: {save_path}")
+        print(f" Model saved to: {save_path}")
     
     def save_history(self, save_path: str):
         """Save training history."""
         with open(save_path, 'w') as f:
             json.dump(self.training_history, f, indent=2)
-        print(f"✅ Training history saved to: {save_path}")
+        print(f" Training history saved to: {save_path}")
 
 
 def main():

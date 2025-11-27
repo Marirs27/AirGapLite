@@ -282,15 +282,15 @@ def rollout_batch_grpo(
         # Reward computed based on PII grouping
         reward = compute_reward(present_mask, allowed_mask, action_mask, scenario_name)
 
-        trans.add(
-            state=state_tensor.detach().cpu().tolist(),
+            trans.add(
+                state=state_tensor.detach().cpu().tolist(),
             action_mask=action_mask,
-            reward=float(reward),
+                reward=float(reward),
             old_log_prob=log_prob,
             old_value=float(value.item()),
             old_probs=probs.detach().cpu().tolist(),
-            scenario_name=scenario_name,
-        )
+                scenario_name=scenario_name,
+            )
     return trans
 
 
@@ -367,7 +367,7 @@ def grpo_update(
         log_probs = dist.log_prob(action_masks).sum(dim=1)  # [N]
         entropy = dist.entropy().sum(dim=1).mean()  # scalar
 
-        # PPO ratio
+            # PPO ratio
         ratio = torch.exp(log_probs - old_log_probs)  # [N]
 
         # Clipped surrogate objective
@@ -375,7 +375,7 @@ def grpo_update(
         surr2 = torch.clamp(ratio, 1.0 - clip_eps, 1.0 + clip_eps) * advantages
         policy_loss = -torch.min(surr1, surr2).mean()
 
-        # Value loss
+            # Value loss
         value_loss = F.mse_loss(values, returns)
 
         # KL between old and new Bernoulli distributions
@@ -459,7 +459,7 @@ def evaluate_average_reward(
 
         reward = compute_reward(present_mask, allowed_mask, actions, scenario_name)
         total_reward += reward
-        count += 1
+            count += 1
 
     if count == 0:
         return 0.0
