@@ -469,7 +469,7 @@ For each sample in batch:
 
 ---
 
-## 📈 Training Comparison
+##  Training Comparison
 
 | Aspect | GRPO | GroupedPPO | VanillaRL |
 |--------|------|------------|-----------|
@@ -505,7 +505,7 @@ For each sample in batch:
 
 ---
 
-## 🔍 Reward Computation Details
+##  Reward Computation Details
 
 ### For GRPO (Group-based)
 ```python
@@ -542,13 +542,5 @@ reward = mean(group_rewards)  # Average across groups
 
 ---
 
-## 🎓 Learning Objective
-
-All algorithms learn to:
-1. **Recognize domain** (restaurant vs bank) from scenario one-hot
-2. **Learn patterns** (which PII to share for each domain)
-3. **Balance utility and privacy** based on domain weights
-4. **Generalize** to new conversations with similar PII patterns
-
-The model never sees the "allowed_mask" - it must infer the pattern from rewards!
+The model never sees the "allowed_mask" - it must infer the pattern from rewards.
 

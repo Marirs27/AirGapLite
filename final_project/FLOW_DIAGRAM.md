@@ -1,6 +1,6 @@
 # Complete Flow Diagram: From Dataset to Trained Model
 
-## 🔄 End-to-End Flow
+##  End-to-End Flow
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
