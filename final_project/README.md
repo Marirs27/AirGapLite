@@ -6,11 +6,11 @@ A clean, modular pipeline for training and testing RL algorithms for PII sharing
 
 ```
 final_project/
-├── common/                    # 🔧 Shared code (plug-and-play)
+├── common/                    #  Shared code (plug-and-play)
 │   ├── config.py             # Configuration constants
 │   └── mdp.py                # MDP helpers and utilities
 │
-├── algorithms/                # 🤖 RL algorithms (modular)
+├── algorithms/                #  RL algorithms 
 │   ├── grpo/                 # GRPO: Per-PII binary actions
 │   ├── groupedppo/           # GroupedPPO: Group actions + PPO
 │   └── vanillarl/            # VanillaRL: Group actions + REINFORCE
