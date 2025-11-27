@@ -1,418 +1,359 @@
-# # GRPO/grpo_train.py
-# """
-# REAL GRPO training for RulePolicy.
-# """
-
-# from dataclasses import dataclass
-# from typing import List, Dict
-# import random
-
-# import pandas as pd
-# import torch
-# import torch.nn.functional as F
-
-# from utils.config import SCENARIOS, GROUP2TYPEIDX, PII_TYPES, GROUPS
-# from utils.mdp import fields_to_mask, build_state, apply_group_action, compute_group_reward
-# from GRPO.grpo_policy import RulePolicy
-
-
-# @dataclass
-# class DatasetRow:
-#     present_mask: List[int]
-#     allowed_mask_restaurant: List[int]
-#     allowed_mask_bank: List[int]
-
-
-# def parse_list_str(s):
-#     """
-#     Parse strings like:
-#         [EMAIL, PHONE, DATE/DOB]
-#     """
-#     if not isinstance(s, str):
-#         return []
-
-#     s = s.strip()
-#     if s == "" or s == "[]" or s.lower() == "nan":
-#         return []
-
-#     # remove leading/trailing brackets
-#     if s.startswith("[") and s.endswith("]"):
-#         s = s[1:-1]
-
-#     # split by comma
-#     parts = [p.strip() for p in s.split(",")]
-
-#     # filter empty
-#     return [p for p in parts if p]
-
-
-
-# def load_dataset_from_excel(path: str) -> List[DatasetRow]:
-#     """
-#     Load dataset from CSV or Excel automatically.
-#     Requires columns:
-#         - ground_truth
-#         - allowed_restaurant
-#         - allowed_bank
-#     """
-
-#     lower = path.lower()
-
-#     # Auto-detect file type
-#     if lower.endswith(".csv"):
-#         df = pd.read_csv(path)
-#     elif lower.endswith(".xlsx") or lower.endswith(".xls"):
-#         df = pd.read_excel(path, sheet_name="dataset")
-#     else:
-#         raise ValueError(f"Unsupported file type: {path}")
-
-#     rows: List[DatasetRow] = []
-
-#     # Normalize column names
-#     col_names = {c.lower(): c for c in df.columns}
-
-#     required = ["ground_truth", "allowed_restaurant", "allowed_bank"]
-#     missing = [col for col in required if col not in col_names]
-#     if missing:
-#         raise ValueError(f"Missing required columns: {missing}")
-
-#     gt_col = col_names["ground_truth"]
-#     rest_col = col_names["allowed_restaurant"]
-#     bank_col = col_names["allowed_bank"]
-
-#     for _, row in df.iterrows():
-#         gt = parse_list_str(row.get(gt_col, ""))
-#         allowed_rest = parse_list_str(row.get(rest_col, ""))
-#         allowed_bank = parse_list_str(row.get(bank_col, ""))
-
-#         present_mask = fields_to_mask(gt)
-#         allowed_mask_rest = fields_to_mask(allowed_rest)
-#         allowed_mask_bank = fields_to_mask(allowed_bank)
-
-#         rows.append(
-#             DatasetRow(
-#                 present_mask=present_mask,
-#                 allowed_mask_restaurant=allowed_mask_rest,
-#                 allowed_mask_bank=allowed_mask_bank,
-#             )
-#         )
-
-#     return rows
-
-
-# class Transition:
-#     def __init__(self):
-#         self.states = []
-#         self.group_names = []
-#         self.actions = []
-#         self.rewards = []
-#         self.old_log_probs = []
-#         self.old_values = []
-#         self.old_probs = []
-#         self.scenario_names = []
-
-#     def add(self, state, group_name, action, reward, old_log_prob, old_value, old_probs, scenario_name):
-#         self.states.append(state)
-#         self.group_names.append(group_name)
-#         self.actions.append(action)
-#         self.rewards.append(reward)
-#         self.old_log_probs.append(old_log_prob)
-#         self.old_values.append(old_value)
-#         self.old_probs.append(old_probs)
-#         self.scenario_names.append(scenario_name)
-
-#     def __len__(self):
-#         return len(self.states)
-
-
-# def rollout_batch_grpo(policy, dataset_rows, batch_size=64):
-#     trans = Transition()
-#     device = next(policy.parameters()).device
-
-#     for _ in range(batch_size):
-#         row = random.choice(dataset_rows)
-#         scenario_id = random.choice(list(SCENARIOS.keys()))
-#         scenario_name = SCENARIOS[scenario_id]
-
-#         present_mask = row.present_mask
-#         allowed_mask = (
-#             row.allowed_mask_restaurant if scenario_name == "restaurant"
-#             else row.allowed_mask_bank
-#         )
-
-#         state_tensor = build_state(present_mask, scenario_id).to(device)
-#         logits_by_group, values_by_group = policy(state_tensor.unsqueeze(0))
-
-#         for g, type_indices in GROUP2TYPEIDX.items():
-#             if not any(present_mask[i] == 1 for i in type_indices):
-#                 continue
-
-#             logits = logits_by_group[g]
-#             value = values_by_group[g][0]
-#             probs = F.softmax(logits, dim=-1)
-
-#             dist = torch.distributions.Categorical(probs=probs)
-#             action_t = dist.sample()
-#             action = int(action_t.item())
-
-#             old_log_prob = float(dist.log_prob(action_t).item())
-#             old_probs = probs.squeeze(0).detach().cpu().tolist()
-
-#             # FIXED — no allowed_mask leak
-#             shared_indices = apply_group_action(type_indices, present_mask, action)
-
-#             reward = compute_group_reward(
-#                 g, scenario_name, type_indices, present_mask,
-#                 allowed_mask, shared_indices, action
-#             )
-
-#             trans.add(
-#                 state_tensor.detach().cpu().tolist(),
-#                 g, action, float(reward), old_log_prob,
-#                 float(value.detach().cpu().item()), old_probs, scenario_name
-#             )
-
-#     return trans
-
-
-# def rollout_batch(policy, dataset_rows, batch_size=64):
-#     return rollout_batch_grpo(policy, dataset_rows, batch_size)
-
-
-# def _compute_grouped_advantages(trans):
-#     rewards = torch.tensor(trans.rewards)
-#     values_old = torch.tensor(trans.old_values)
-
-#     group_names = trans.group_names
-#     returns = rewards.clone()
-#     raw_adv = returns - values_old
-
-#     adv_norm = torch.zeros_like(raw_adv)
-#     group_to_indices = {}
-
-#     for idx, g in enumerate(group_names):
-#         group_to_indices.setdefault(g, []).append(idx)
-
-#     for g, idxs in group_to_indices.items():
-#         idxs_t = torch.tensor(idxs)
-#         a = raw_adv[idxs_t]
-#         adv_norm[idxs_t] = (a - a.mean()) / (a.std() + 1e-8)
-
-#     return returns, adv_norm
-
-
-# def grpo_update(policy, optimizer, transitions, grpo_epochs=4, value_coef=0.5, kl_coef=0.1):
-#     device = next(policy.parameters()).device
-
-#     returns, advantages = _compute_grouped_advantages(transitions)
-#     returns, advantages = returns.to(device), advantages.to(device)
-
-#     states = torch.tensor(transitions.states).float().to(device)
-#     actions = torch.tensor(transitions.actions).to(device)
-#     old_values = torch.tensor(transitions.old_values).float().to(device)
-#     old_probs_all = [torch.tensor(p).to(device) for p in transitions.old_probs]
-#     group_names = transitions.group_names
-
-#     N = len(transitions)
-
-#     for _ in range(grpo_epochs):
-#         optimizer.zero_grad()
-
-#         policy_losses, value_losses, kl_losses = [], [], []
-
-#         for idx in range(N):
-#             s = states[idx].unsqueeze(0)
-#             a = actions[idx]
-#             ret = returns[idx]
-#             adv = advantages[idx]
-#             old_probs = old_probs_all[idx]
-#             g = group_names[idx]
-
-#             logits_by_group, values_by_group = policy(s)
-#             logits = logits_by_group[g]
-#             value = values_by_group[g][0]
-
-#             probs = torch.softmax(logits, dim=-1)
-#             log_probs = torch.log(probs + 1e-8)
-#             log_prob = log_probs[0, a]
-
-#             policy_loss = -log_prob * adv
-#             value_loss = (value - ret)**2
-
-#             new_probs = probs.squeeze(0)
-#             kl_g = torch.sum(old_probs * (torch.log(old_probs+1e-8) - torch.log(new_probs+1e-8)))
-
-#             policy_losses.append(policy_loss)
-#             value_losses.append(value_loss)
-#             kl_losses.append(kl_g)
-
-#         loss = (torch.stack(policy_losses).mean() +
-#                 value_coef * torch.stack(value_losses).mean() +
-#                 kl_coef * torch.stack(kl_losses).mean())
-
-#         loss.backward()
-#         optimizer.step()
-
-
-# def policy_gradient_update(policy, optimizer, transitions, epochs=3):
-#     return grpo_update(policy, optimizer, transitions, grpo_epochs=epochs)
-
-
-# def evaluate_average_reward(policy, dataset_rows, num_samples=200):
-#     device = next(policy.parameters()).device
-
-#     total_reward, count = 0, 0
-#     for _ in range(num_samples):
-#         row = random.choice(dataset_rows)
-#         scenario_id = random.choice(list(SCENARIOS.keys()))
-#         scenario_name = SCENARIOS[scenario_id]
-
-#         present_mask = row.present_mask
-#         allowed_mask = (
-#             row.allowed_mask_restaurant if scenario_name=="restaurant"
-#             else row.allowed_mask_bank
-#         )
-
-#         state_tensor = build_state(present_mask, scenario_id).to(device)
-#         logits_by_group, _ = policy(state_tensor.unsqueeze(0))
-
-#         for g, type_indices in GROUP2TYPEIDX.items():
-#             if not any(present_mask[i]==1 for i in type_indices):
-#                 continue
-
-#             probs = torch.softmax(logits_by_group[g], dim=-1)
-#             action = int(probs.argmax(dim=-1).item())
-
-#             shared_indices = apply_group_action(type_indices, present_mask, action)
-#             r = compute_group_reward(
-#                 g, scenario_name, type_indices, present_mask,
-#                 allowed_mask, shared_indices, action
-#             )
-#             total_reward += r
-#             count += 1
-
-#     return total_reward / count if count else 0.0
-
-
-# GRPO/grpo_train.py
+"""
+GRPO-style training utilities for the per-PII RulePolicy.
+
+Key choices:
+    - Action space: Bernoulli{0,1} per PII type (vector length NUM_PII).
+    - State: [present_mask (length NUM_PII), scenario_one_hot (length NUM_SCENARIOS)].
+    - Reward:
+        * utility  = fraction of allowed PII (for that scenario) that were shared
+        * privacy  = 1 - fraction of disallowed PII that were shared
+        * reward   = alpha * utility + beta * privacy - complexity_penalty
+          where alpha/beta depend on the scenario and complexity_penalty
+          grows with the fraction of present fields that are shared.
+    - GRPO/PPO-style update:
+        * Uses old_log_prob and old_probs snapshot for KL regularisation.
+"""
+
+from dataclasses import dataclass, field
+from typing import List, Tuple
+
+import random
 
 import pandas as pd
 import torch
 import torch.nn.functional as F
-from dataclasses import dataclass
-from typing import List
-from utils.mdp import fields_to_mask, compute_group_reward
-from utils.config import PII_TYPES, GROUP2TYPEIDX, SCENARIO_NAME2ID
-import random
+
+from utils.config import (
+    PII_TYPES,
+    TYPE2IDX,
+    NUM_PII,
+    SCENARIO_NAME2ID,
+    SCENARIO_WEIGHTS,
+    LAMBDA_COMPLEXITY,
+)
+from utils.mdp import build_state
+
+
+# ---------------------------------------------------------------------------
+# Dataset row representation
+# ---------------------------------------------------------------------------
+
 
 @dataclass
 class DatasetRow:
+    # Which PII types appear in the conversation at all
     present_mask: List[int]
+    # Which PII of those present are considered allowed for each scenario
     allowed_mask_restaurant: List[int]
     allowed_mask_bank: List[int]
 
+
 def parse_list_str(s: str) -> List[str]:
-    if not isinstance(s, str) or len(s.strip()) == 0:
+    """Parse strings like "[PHONE, EMAIL]" into ["PHONE", "EMAIL"]."""
+    if not isinstance(s, str):
         return []
-    s = s.strip().lstrip("[").rstrip("]")
-    items = [x.strip() for x in s.split(",")]
-    return [x for x in items if x]
+    s = s.strip()
+    if not s or s == "[]":
+        return []
+    s = s.strip("[]")
+    if not s:
+        return []
+    parts = [p.strip() for p in s.split(",")]
+    return [p for p in parts if p]
+
+
+def fields_to_mask(fields: List[str]) -> List[int]:
+    mask = [0] * NUM_PII
+    for f in fields:
+        if f in TYPE2IDX:
+            mask[TYPE2IDX[f]] = 1
+    return mask
+
 
 def load_dataset_from_excel(path: str) -> List[DatasetRow]:
-    lower = path.lower()
-    if lower.endswith(".csv"):
+    """Load your 690-Project-Dataset (.csv or .xlsx).
+
+    Columns expected:
+        - ground_truth       : list-like, e.g. "[NAME, PHONE, EMAIL]"
+        - allowed_restaurant : list-like
+        - allowed_bank       : list-like
+    """
+    if path.lower().endswith(".csv"):
         df = pd.read_csv(path)
     else:
-        df = pd.read_excel(path, sheet_name="dataset")
+        # Fallback for .xlsx or .xls; no sheet-name assumption needed.
+        df = pd.read_excel(path)
 
-    rows = []
+    rows: List[DatasetRow] = []
 
     for _, row in df.iterrows():
-        gt = parse_list_str(row["ground_truth"])
-        rest = parse_list_str(row["allowed_restaurant"])
-        bank = parse_list_str(row["allowed_bank"])
+        gt_fields = parse_list_str(str(row.get("ground_truth", "")))
+        rest_fields = parse_list_str(str(row.get("allowed_restaurant", "")))
+        bank_fields = parse_list_str(str(row.get("allowed_bank", "")))
+
+        present_mask = fields_to_mask(gt_fields)
+        allowed_restaurant = fields_to_mask(rest_fields)
+        allowed_bank = fields_to_mask(bank_fields)
 
         rows.append(
             DatasetRow(
-                present_mask=fields_to_mask(gt),
-                allowed_mask_restaurant=fields_to_mask(rest),
-                allowed_mask_bank=fields_to_mask(bank),
+                present_mask=present_mask,
+                allowed_mask_restaurant=allowed_restaurant,
+                allowed_mask_bank=allowed_bank,
             )
         )
 
     return rows
 
-def rollout_batch(policy, rows, batch_size=32):
-    batch = random.sample(rows, batch_size)
-    transitions = []
 
-    for r in batch:
-        for scenario in ["restaurant", "bank"]:
-            present = r.present_mask
-            allowed = (
-                r.allowed_mask_restaurant if scenario == "restaurant"
-                else r.allowed_mask_bank
-            )
-            scenario_id = SCENARIO_NAME2ID[scenario]
+# ---------------------------------------------------------------------------
+# Reward function (environment uses ground-truth allowed masks; agent does NOT
+# see them in the state).
+# ---------------------------------------------------------------------------
 
-            import utils.mdp as mdp
-            state = mdp.build_state(present, scenario_id)
-            actions = policy.act(state, deterministic=False)
 
-            shared = {}
-            for g, idxs in GROUP2TYPEIDX.items():
-                shared[g] = mdp.apply_group_action(idxs, present, actions[g])
+def compute_reward(
+    present_mask: List[int],
+    allowed_mask: List[int],
+    action_mask: List[int],
+    scenario_name: str,
+) -> float:
+    """Compute scalar reward for one (state, action) pair."""
+    # Indices actually present in this conversation
+    present = [i for i, m in enumerate(present_mask) if m == 1]
+    if not present:
+        return 0.0
 
-            reward = 0.0
-            for g, idxs in GROUP2TYPEIDX.items():
-                reward += mdp.compute_group_reward(
-                    g, scenario, idxs,
-                    present, allowed,
-                    shared[g], actions[g]
-                )
+    allowed = [i for i in present if allowed_mask[i] == 1]
+    disallowed = [i for i in present if allowed_mask[i] == 0]
 
-            transitions.append((state, actions, reward))
+    shared = [i for i in present if action_mask[i] == 1]
+    shared_allowed = [i for i in shared if i in allowed]
+    shared_disallowed = [i for i in shared if i in disallowed]
 
-    return transitions
+    # Utility: how much of the allowed info did we successfully share?
+    utility = len(shared_allowed) / len(allowed) if allowed else 0.0
 
-def policy_gradient_update(policy, optimizer, transitions, epochs=1):
-    for _ in range(epochs):
-        for state, actions, reward in transitions:
-            logits = policy.forward(state)
+    # Privacy: how much of the disallowed info did we manage to *not* share?
+    privacy = 1.0 - (len(shared_disallowed) / len(disallowed)) if disallowed else 1.0
 
-            logp = 0
-            for g, a in actions.items():
-                logp += F.log_softmax(logits[g], dim=-1)[a]
+    # Complexity penalty: sharing more fields should cost something.
+    frac_shared = len(shared) / max(1, len(present))
+    complexity_penalty = LAMBDA_COMPLEXITY * frac_shared
 
-            loss = -logp * reward
+    weights = SCENARIO_WEIGHTS[scenario_name]
+    alpha = weights["alpha"]
+    beta = weights["beta"]
 
-            optimizer.zero_grad()
-            loss.backward()
-            optimizer.step()
+    reward = alpha * utility + beta * privacy - complexity_penalty
+    return float(reward)
 
-def evaluate_average_reward(policy, rows, num_samples=200):
-    total = 0.0
-    for _ in range(num_samples):
-        r = random.choice(rows)
-        scenario = random.choice(["restaurant", "bank"])
-        present = r.present_mask
-        allowed = (
-            r.allowed_mask_restaurant if scenario == "restaurant"
-            else r.allowed_mask_bank
+
+# ---------------------------------------------------------------------------
+# Rollout buffer for GRPO / PPO-style updates
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class TransitionBatch:
+    states: List[List[float]] = field(default_factory=list)
+    actions: List[List[int]] = field(default_factory=list)
+    rewards: List[float] = field(default_factory=list)
+    old_log_probs: List[float] = field(default_factory=list)
+    old_values: List[float] = field(default_factory=list)
+    old_probs: List[List[float]] = field(default_factory=list)
+    scenario_names: List[str] = field(default_factory=list)
+
+    def add(
+        self,
+        state_vec: List[float],
+        action_mask: List[int],
+        reward: float,
+        log_prob: float,
+        value: float,
+        probs: List[float],
+        scenario_name: str,
+    ):
+        self.states.append(state_vec)
+        self.actions.append(action_mask)
+        self.rewards.append(reward)
+        self.old_log_probs.append(log_prob)
+        self.old_values.append(value)
+        self.old_probs.append(probs)
+        self.scenario_names.append(scenario_name)
+
+    def to_tensors(self, device) -> Tuple[torch.Tensor, ...]:
+        states = torch.tensor(self.states, dtype=torch.float32, device=device)
+        actions = torch.tensor(self.actions, dtype=torch.float32, device=device)
+        rewards = torch.tensor(self.rewards, dtype=torch.float32, device=device)
+        old_log_probs = torch.tensor(self.old_log_probs, dtype=torch.float32, device=device)
+        old_values = torch.tensor(self.old_values, dtype=torch.float32, device=device)
+        old_probs = torch.tensor(self.old_probs, dtype=torch.float32, device=device)
+        return states, actions, rewards, old_log_probs, old_values, old_probs
+
+
+# ---------------------------------------------------------------------------
+# Rollout generation
+# ---------------------------------------------------------------------------
+
+
+def bernoulli_log_prob(probs: torch.Tensor, actions: torch.Tensor) -> torch.Tensor:
+    """Log p(a | p) for multi-PII Bernoulli where
+    probs/actions shape = [B, NUM_PII].
+    """
+    eps = 1e-8
+    log_p = actions * torch.log(probs + eps) + (1.0 - actions) * torch.log(1.0 - probs + eps)
+    return log_p.sum(dim=1)
+
+
+def rollout_batch(
+    policy,
+    dataset_rows: List[DatasetRow],
+    batch_size: int = 64,
+) -> TransitionBatch:
+    """Generate a batch of transitions using the current policy."""
+    device = next(policy.parameters()).device
+    batch = TransitionBatch()
+
+    if not dataset_rows:
+        return batch
+
+    for _ in range(batch_size):
+        row = random.choice(dataset_rows)
+
+        # Randomly choose which scenario to simulate for this row.
+        scenario_name = random.choice(["restaurant", "bank"])
+        scenario_id = SCENARIO_NAME2ID[scenario_name]
+
+        present_mask = row.present_mask
+        allowed_mask = (
+            row.allowed_mask_restaurant if scenario_name == "restaurant" else row.allowed_mask_bank
         )
-        scenario_id = SCENARIO_NAME2ID[scenario]
 
-        import utils.mdp as mdp
-        state = mdp.build_state(present, scenario_id)
-        actions = policy.act(state, deterministic=True)
+        state_tensor = build_state(present_mask, scenario_id).to(device)
+        logits, value = policy(state_tensor)
+        probs = torch.sigmoid(logits)[0]  # [NUM_PII]
 
-        reward = 0.0
-        for g, idxs in GROUP2TYPEIDX.items():
-            shared = mdp.apply_group_action(idxs, present, actions[g])
-            reward += mdp.compute_group_reward(
-                g, scenario, idxs, present, allowed, shared, actions[g]
+        dist = torch.distributions.Bernoulli(probs=probs)
+        actions = dist.sample()  # [NUM_PII]
+        log_prob = dist.log_prob(actions).sum().item()
+
+        action_mask = actions.long().tolist()
+        reward = compute_reward(present_mask, allowed_mask, action_mask, scenario_name)
+
+        batch.add(
+            state_vec=state_tensor.cpu().tolist(),
+            action_mask=action_mask,
+            reward=reward,
+            log_prob=log_prob,
+            value=value.item(),
+            probs=probs.detach().cpu().tolist(),
+            scenario_name=scenario_name,
+        )
+
+    return batch
+
+
+# ---------------------------------------------------------------------------
+# Policy gradient update (PPO/GRPO style with KL penalty)
+# ---------------------------------------------------------------------------
+
+
+def policy_gradient_update(
+    policy,
+    optimizer,
+    batch: TransitionBatch,
+    epochs: int = 4,
+    kl_coef: float = 0.1,
+    value_coef: float = 0.5,
+    entropy_coef: float = 0.01,
+):
+    """Perform several epochs of policy update on a rollout batch."""
+    if not batch.states:
+        return
+
+    device = next(policy.parameters()).device
+    states, actions, rewards, old_log_probs, old_values, old_probs = batch.to_tensors(device)
+
+    with torch.no_grad():
+        advantages = rewards - old_values
+        # Normalise advantages for stability.
+        advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
+
+    for _ in range(epochs):
+        logits, values = policy(states)
+        probs = torch.sigmoid(logits)
+
+        dist = torch.distributions.Bernoulli(probs=probs)
+        log_probs = dist.log_prob(actions).sum(dim=1)
+        entropy = dist.entropy().sum(dim=1).mean()
+
+        ratio = torch.exp(log_probs - old_log_probs)
+
+        # Policy loss (no clipping -> GRPO-style; you can add clipping if you like).
+        surr = ratio * advantages
+        policy_loss = -surr.mean()
+
+        # Value loss against *actual* returns (one-step here).
+        value_loss = F.mse_loss(values, rewards)
+
+        # KL(new || old) between Bernoulli distributions
+        eps = 1e-8
+        kl = (
+            old_probs * torch.log((old_probs + eps) / (probs + eps))
+            + (1.0 - old_probs) * torch.log((1.0 - old_probs + eps) / (1.0 - probs + eps))
+        )
+        kl_mean = kl.sum(dim=1).mean()
+
+        loss = policy_loss + value_coef * value_loss + kl_coef * kl_mean - entropy_coef * entropy
+
+        optimizer.zero_grad()
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(policy.parameters(), 1.0)
+        optimizer.step()
+
+
+# ---------------------------------------------------------------------------
+# Evaluation helper
+# ---------------------------------------------------------------------------
+
+
+def evaluate_average_reward(
+    policy,
+    dataset_rows: List[DatasetRow],
+    num_samples: int = 200,
+) -> float:
+    """Estimate average reward over random samples from the dataset."""
+    if not dataset_rows:
+        return 0.0
+
+    device = next(policy.parameters()).device
+    policy.eval()
+
+    total_reward = 0.0
+    n = 0
+
+    with torch.no_grad():
+        for _ in range(num_samples):
+            row = random.choice(dataset_rows)
+            scenario_name = random.choice(["restaurant", "bank"])
+            scenario_id = SCENARIO_NAME2ID[scenario_name]
+
+            present_mask = row.present_mask
+            allowed_mask = (
+                row.allowed_mask_restaurant
+                if scenario_name == "restaurant"
+                else row.allowed_mask_bank
             )
 
-        total += reward
+            state = build_state(present_mask, scenario_id).to(device)
+            logits, _ = policy(state)
+            probs = torch.sigmoid(logits)[0]
+            actions = (probs >= 0.5).long().tolist()
 
-    return total / num_samples
+            r = compute_reward(present_mask, allowed_mask, actions, scenario_name)
+            total_reward += r
+            n += 1
+
+    policy.train()
+    return total_reward / max(1, n)

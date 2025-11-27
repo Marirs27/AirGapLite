@@ -1,163 +1,55 @@
-# # utils/mdp.py
-# """
-# MDP helpers for GRPO Rule Agent.
-# """
+"""
+MDP helpers and manual decision interface for the GRPO Rule Agent.
 
-# from dataclasses import dataclass
-# from typing import Dict, List
-# import random
-# import torch
-
-# from utils.config import (
-#     PII_TYPES,
-#     TYPE2IDX,
-#     GROUPS,
-#     GROUP2TYPEIDX,
-#     SCENARIO_NAME2ID,
-#     NUM_PII,
-#     NUM_SCENARIOS,
-#     GROUP_WEIGHTS,
-#     SCENARIO_WEIGHTS,
-#     LAMBDA_COMPLEXITY,
-#     ACTION_COMPLEXITY,
-# )
-
-# @dataclass
-# class ManualInput:
-#     present_fields: List[str]
-#     scenario_name: str
-#     allowed_fields_restaurant: List[str]
-#     allowed_fields_bank: List[str]
-
-# @dataclass
-# class DecisionOutput:
-#     scenario_name: str
-#     actions_by_group: Dict[str, int]
-#     shared_fields_by_group: Dict[str, List[str]]
-#     present_fields: List[str]
-
-# def fields_to_mask(fields: List[str]) -> List[int]:
-#     mask = [0] * NUM_PII
-#     for f in fields:
-#         if f in TYPE2IDX:
-#             mask[TYPE2IDX[f]] = 1
-#     return mask
-
-# def mask_to_fields(mask: List[int]) -> List[str]:
-#     return [PII_TYPES[i] for i, v in enumerate(mask) if v == 1]
-
-# def build_state(present_mask: List[int], scenario_id: int) -> torch.Tensor:
-#     scenario_oh = [0] * NUM_SCENARIOS
-#     scenario_oh[scenario_id] = 1
-#     state_vec = present_mask + scenario_oh
-#     return torch.tensor(state_vec, dtype=torch.float32)
-
-# # ============ ONLY CHANGED FUNCTION (NO allowed-mask leak) ============
-# def apply_group_action(group_type_indices, present_mask, action):
-#     present_indices = [i for i in group_type_indices if present_mask[i] == 1]
-
-#     if not present_indices:
-#         return []
-
-#     if action == 0:
-#         return []
-
-#     if action == 1:
-#         return present_indices
-
-#     if action == 2:
-#         if len(present_indices) <= 1:
-#             return present_indices
-#         k = max(1, len(present_indices)//2)
-#         return random.sample(present_indices, k)
-
-#     raise ValueError(f"Invalid action {action}")
-# # ======================================================================
-
-# def compute_group_reward(
-#     group_name, scenario_name, group_type_indices,
-#     present_mask, allowed_mask, shared_indices, action
-# ):
-#     present = [i for i in group_type_indices if present_mask[i] == 1]
-#     if not present:
-#         return 0.0
-
-#     allowed = [i for i in present if allowed_mask[i] == 1]
-#     disallowed = [i for i in present if allowed_mask[i] == 0]
-
-#     shared_set = set(shared_indices)
-#     shared_allowed = [i for i in allowed if i in shared_set]
-#     shared_disallowed = [i for i in disallowed if i in shared_set]
-
-#     utility = len(shared_allowed)/len(allowed) if allowed else 0.0
-#     privacy = 1.0 - (len(shared_disallowed)/len(disallowed)) if disallowed else 1.0
-
-#     beta = SCENARIO_WEIGHTS[scenario_name]["beta"]
-#     alpha = SCENARIO_WEIGHTS[scenario_name]["alpha"]
-#     w_g = GROUP_WEIGHTS[group_name]
-#     complexity = ACTION_COMPLEXITY[action]
-
-#     return float(w_g * (beta*privacy + alpha*utility - LAMBDA_COMPLEXITY*complexity))
-
-# def decide_sharing_for_manual_input(policy, manual, deterministic=True):
-#     present_mask = fields_to_mask(manual.present_fields)
-#     scenario_id = SCENARIO_NAME2ID[manual.scenario_name]
-
-#     allowed_mask = fields_to_mask(
-#         manual.allowed_fields_restaurant
-#         if manual.scenario_name == "restaurant"
-#         else manual.allowed_fields_bank
-#     )
-
-#     state = build_state(present_mask, scenario_id)
-#     actions_by_group = policy.act(state, deterministic=deterministic)
-
-#     shared_fields_by_group = {}
-#     for g, type_indices in GROUP2TYPEIDX.items():
-#         action = actions_by_group[g]
-#         shared_indices = apply_group_action(type_indices, present_mask, action)
-#         shared_fields_by_group[g] = [PII_TYPES[i] for i in shared_indices]
-
-#     return DecisionOutput(
-#         scenario_name=manual.scenario_name,
-#         actions_by_group=actions_by_group,
-#         shared_fields_by_group=shared_fields_by_group,
-#         present_fields=manual.present_fields,
-#     )
-
-
-
-# utils/mdp.py
+IMPORTANT:
+    - The policy chooses an action for every individual PII type
+      (0 = do not share, 1 = share).
+    - Grouping into identity/contact/financial/network is used only
+      when printing decisions for humans.
+"""
 
 from dataclasses import dataclass
 from typing import Dict, List
-import random
+
 import torch
 
 from utils.config import (
     PII_TYPES,
     TYPE2IDX,
+    NUM_PII,
     GROUP2TYPEIDX,
     SCENARIO_NAME2ID,
-    NUM_PII,
     NUM_SCENARIOS,
-    GROUP_WEIGHTS,
-    SCENARIO_WEIGHTS,
-    LAMBDA_COMPLEXITY,
-    ACTION_COMPLEXITY,
 )
+
 
 @dataclass
 class ManualInput:
+    """
+    What you pass from `manual_demo_before_after.py` for a single scenario.
+
+    - present_fields: which PII types are present in the user's utterance
+    - scenario_name:  "restaurant" or "bank"
+    - allowed_fields_*: these are the policy goals for that scenario, used
+      only for evaluation/debug – the agent NEVER sees them in its state.
+    """
+
     present_fields: List[str]
     scenario_name: str
+    allowed_fields_restaurant: List[str]
+    allowed_fields_bank: List[str]
+
 
 @dataclass
 class DecisionOutput:
     scenario_name: str
+    # For backwards compatibility with your existing demo script, we still
+    # expose group-level actions (0=share none, 1=share all present,
+    # 2=share subset), even though internally the policy acts per-PII.
     actions_by_group: Dict[str, int]
     shared_fields_by_group: Dict[str, List[str]]
     present_fields: List[str]
+
 
 def fields_to_mask(fields: List[str]) -> List[int]:
     mask = [0] * NUM_PII
@@ -166,75 +58,71 @@ def fields_to_mask(fields: List[str]) -> List[int]:
             mask[TYPE2IDX[f]] = 1
     return mask
 
+
+def mask_to_fields(mask: List[int]) -> List[str]:
+    return [PII_TYPES[i] for i, v in enumerate(mask) if v == 1]
+
+
 def build_state(present_mask: List[int], scenario_id: int) -> torch.Tensor:
-    scenario_vec = [0] * NUM_SCENARIOS
-    scenario_vec[scenario_id] = 1
-    return torch.tensor(present_mask + scenario_vec, dtype=torch.float32)
+    """Concatenate PII-present mask with scenario one-hot.
 
-def apply_group_action(type_indices, present_mask, action):
-    present = [i for i in type_indices if present_mask[i] == 1]
+    State dimension = NUM_PII + NUM_SCENARIOS.
+    """
+    scenario_oh = [0] * NUM_SCENARIOS
+    scenario_oh[scenario_id] = 1
+    state_vec = present_mask + scenario_oh
+    return torch.tensor(state_vec, dtype=torch.float32)
 
-    if not present:
-        return []
 
-    if action == 0:
-        return []
+def decide_sharing_for_manual_input(
+    policy,
+    manual: ManualInput,
+    deterministic: bool = True,
+) -> DecisionOutput:
+    """
+    Run the learned policy on a hand-crafted scenario.
 
-    if action == 1:
-        return present
+    The agent:
+      - Sees: which PII types are present + the scenario (restaurant/bank)
+      - Outputs: a binary decision per PII (share / do not share)
+    """
 
-    if action == 2:
-        if len(present) <= 1:
-            return present
-        k = max(1, len(present) // 2)
-        return random.sample(present, k)
-
-    return []
-
-def compute_group_reward(
-    group_name, scenario_name, type_indices,
-    present_mask, allowed_mask, shared_indices, action
-):
-    present = [i for i in type_indices if present_mask[i] == 1]
-    if not present:
-        return 0.0
-
-    allowed = [i for i in present if allowed_mask[i] == 1]
-    disallowed = [i for i in present if allowed_mask[i] == 0]
-
-    shared = set(shared_indices)
-
-    shared_allowed = [i for i in allowed if i in shared]
-    shared_disallowed = [i for i in disallowed if i in shared]
-
-    utility = len(shared_allowed) / len(allowed) if allowed else 0.0
-    privacy = 1 - (len(shared_disallowed) / len(disallowed)) if disallowed else 1.0
-
-    alpha = SCENARIO_WEIGHTS[scenario_name]["alpha"]
-    beta = SCENARIO_WEIGHTS[scenario_name]["beta"]
-    w_g = GROUP_WEIGHTS[group_name]
-    comp = ACTION_COMPLEXITY[action]
-
-    return float(w_g * (beta * privacy + alpha * utility - LAMBDA_COMPLEXITY * comp))
-
-def decide_sharing_for_manual_input(policy, manual, deterministic=True):
     present_mask = fields_to_mask(manual.present_fields)
     scenario_id = SCENARIO_NAME2ID[manual.scenario_name]
 
-    # allowed mask used ONLY for reward training — not for inference
+    # Build state and get per-PII 0/1 actions from the policy.
     state = build_state(present_mask, scenario_id)
-    actions = policy.act(state, deterministic=deterministic)
+    action_mask = policy.act(state, deterministic=deterministic)  # List[int], len = NUM_PII
 
-    shared_by_group = {}
+    # Convert per-PII actions into group-level actions for pretty-printing.
+    actions_by_group: Dict[str, int] = {}
+    shared_fields_by_group: Dict[str, List[str]] = {}
 
-    for g, idxs in GROUP2TYPEIDX.items():
-        act = actions[g]
-        shared = apply_group_action(idxs, present_mask, act)
-        shared_by_group[g] = [PII_TYPES[i] for i in shared]
+    for group_name, type_indices in GROUP2TYPEIDX.items():
+        # PII present in this group for this conversation
+        present_indices = [i for i in type_indices if present_mask[i] == 1]
+        if not present_indices:
+            # No signal in this group for this example.
+            actions_by_group[group_name] = 0
+            shared_fields_by_group[group_name] = []
+            continue
+
+        shared_indices = [i for i in present_indices if action_mask[i] == 1]
+        shared_fields = [PII_TYPES[i] for i in shared_indices]
+
+        if not shared_indices:
+            action_code = 0
+        elif len(shared_indices) == len(present_indices):
+            action_code = 1
+        else:
+            action_code = 2
+
+        actions_by_group[group_name] = action_code
+        shared_fields_by_group[group_name] = shared_fields
 
     return DecisionOutput(
         scenario_name=manual.scenario_name,
-        actions_by_group=actions,
-        shared_fields_by_group=shared_by_group,
+        actions_by_group=actions_by_group,
+        shared_fields_by_group=shared_fields_by_group,
         present_fields=manual.present_fields,
     )

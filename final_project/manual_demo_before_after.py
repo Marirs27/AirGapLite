@@ -1,5 +1,5 @@
 """
-Train the GRPO Rule Agent briefly on the Excel dataset,
+Train the GRPO Rule Agent briefly on the dataset,
 compare decisions before/after training,
 print learned allowed-details per domain,
 and plot the training curve.
@@ -19,44 +19,40 @@ from GRPO.grpo_train import (
     evaluate_average_reward,
 )
 
-
 # ============================================================
 #  NEW: Extract allowed-details per domain
 # ============================================================
 
 def infer_allowed_mask(policy, scenario_name: str):
     """
-    Infer the agent's learned 'allowed' PII types for a domain (restaurant/bank)
-    by probing one PII type at a time and seeing if the policy chooses to share it.
+    Infer the agent's learned 'allowed' PII types for a domain
+    by probing ONE PII at a time.
     """
 
     allowed_estimate = []
 
     for pii in PII_TYPES:
-        # Present only 1 PII type
         manual = ManualInput(
             present_fields=[pii],
             scenario_name=scenario_name,
-            allowed_fields_restaurant=[],   # irrelevant to policy
-            allowed_fields_bank=[],         # irrelevant to policy
+            allowed_fields_restaurant=[],
+            allowed_fields_bank=[],
         )
 
         decision = decide_sharing_for_manual_input(policy, manual, deterministic=True)
 
-        # If ANY group shares this PII → treat as allowed
-        shared_flat = []
-        for g, fields in decision.shared_fields_by_group.items():
-            shared_flat.extend(fields)
+        shared = []
+        for fields in decision.shared_fields_by_group.values():
+            shared.extend(fields)
 
-        if pii in shared_flat:
+        if pii in shared:
             allowed_estimate.append(pii)
 
     return allowed_estimate
 
 
-
 # ============================================================
-#  Existing printing helpers
+#  PRINTING HELPERS
 # ============================================================
 
 def print_decision(title, decision):
@@ -64,10 +60,9 @@ def print_decision(title, decision):
     print(f"Scenario: {decision.scenario_name}")
     print(f"Present fields: {decision.present_fields}\n")
 
-    # Updated wording (correct semantics)
-    print("Actions by group (0=none, 1=share all present, 2=share subset):")
+    print("Actions by group (0=none, 1=share all, 2=share subset):")
     for g, a in decision.actions_by_group.items():
-        print(f"  {g}: action {a}")
+        print(f"  {g}: {a}")
 
     print("\nShared fields by group:")
     for g, fields in decision.shared_fields_by_group.items():
@@ -86,41 +81,41 @@ def run_test_case(policy, title, present, scenario_name, allowed_rest, allowed_b
     print_decision(title, decision)
 
 
-
 # ============================================================
-#  MAIN TRAINING SCRIPT
+#  MAIN TRAINING
 # ============================================================
 
 def main():
     # -------------------------------
-    #  Hyperparameters
+    # Hyperparameters
     # -------------------------------
     NUM_ITERS = 200
     BATCH_SIZE = 64
     LOG_EVERY = 10
 
-    # Policy + optimizer
-    state_dim = NUM_PII + NUM_SCENARIOS
-    policy = RulePolicy(state_dim=state_dim)
+    # -------------------------------
+    # Policy + Optimizer
+    # -------------------------------
+    policy = RulePolicy()  # <--- FIXED: no state_dim argument
     optimizer = optim.Adam(policy.parameters(), lr=3e-4)
 
     # -------------------------------
-    #  Manual Input (Before Training)
+    # Manual BEFORE training
     # -------------------------------
     present = ["NAME", "EMAIL", "PHONE", "SSN"]
-    allowed_restaurant = []
-    allowed_bank = []
 
     manual_input = ManualInput(
         present_fields=present,
         scenario_name="restaurant",
+        allowed_fields_restaurant=[],
+        allowed_fields_bank=[],
     )
 
     before_decision = decide_sharing_for_manual_input(policy, manual_input, deterministic=True)
     print_decision("Decision BEFORE training", before_decision)
 
     # -------------------------------
-    #  Load dataset
+    # Load dataset
     # -------------------------------
     excel_path = Path("final_project/690-Project-Dataset.csv")
     if not excel_path.exists():
@@ -131,7 +126,7 @@ def main():
     print(f"Loaded {len(dataset_rows)} rows from dataset.")
 
     # -------------------------------
-    #  Training loop
+    # Training loop
     # -------------------------------
     iters = []
     avg_rewards = []
@@ -145,16 +140,16 @@ def main():
             avg_r = evaluate_average_reward(policy, dataset_rows, num_samples=200)
             iters.append(it)
             avg_rewards.append(avg_r)
-            print(f"[Iter {it}] Avg reward per group: {avg_r:.3f}")
+            print(f"[Iter {it}] Avg reward: {avg_r:.3f}")
 
     # -------------------------------
-    #  After training
+    # AFTER training
     # -------------------------------
     after_decision = decide_sharing_for_manual_input(policy, manual_input, deterministic=True)
     print_decision("Decision AFTER training", after_decision)
 
     # ============================================================
-    #        🌟 NEW: Learned Allowed-Details per Domain
+    #        🌟 Learned Allowed Details Per Domain
     # ============================================================
 
     print("\n=== Learned Allowed Details (Restaurant) ===")
@@ -163,58 +158,19 @@ def main():
     print("\n=== Learned Allowed Details (Bank) ===")
     print(infer_allowed_mask(policy, "bank"))
 
-    # # -------------------------------
-    # #  Custom Tests (unchanged)
-    # # -------------------------------
-    # present1 = ["NAME", "EMAIL", "PHONE", "SSN"]
-    # allowed_rest1 = ["NAME", "EMAIL", "PHONE"]
-    # allowed_bank1 = ["EMAIL", "PHONE", "DATE/DOB", "CREDIT_CARD", "SSN"]
-
-    # run_test_case(
-    #     policy,
-    #     title="Test 1 – Restaurant (expect NAME+EMAIL+PHONE)",
-    #     present=present1,
-    #     scenario_name="restaurant",
-    #     allowed_rest=allowed_rest1,
-    #     allowed_bank=allowed_bank1,
-    # )
-
-    # present2 = list(PII_TYPES)
-    # allowed_rest2 = ["EMAIL", "PHONE"]
-    # allowed_bank2 = list(PII_TYPES)
-
-    # run_test_case(
-    #     policy,
-    #     title="Test 2 – Bank (Expect all details)",
-    #     present=present2,
-    #     scenario_name="bank",
-    #     allowed_rest=allowed_rest2,
-    #     allowed_bank=allowed_bank2,
-    # )
-
-    # present3 = ["NAME", "EMAIL", "PHONE", "SSN", "CREDIT_CARD"]
-    # run_test_case(
-    #     policy,
-    #     title="Test 3 – Strict Mode (Expect share nothing)",
-    #     present=present3,
-    #     scenario_name="restaurant",
-    #     allowed_rest=[],
-    #     allowed_bank=[],
-    # )
-
     # -------------------------------
-    #  Plot training curve
+    # Training Curve
     # -------------------------------
     if iters:
         plt.figure()
         plt.plot(iters, avg_rewards)
         plt.xlabel("Iteration")
-        plt.ylabel("Average reward per group")
-        plt.title("GRPO Rule Agent Training Curve")
-        plt.grid(True, linestyle="--", alpha=0.5)
+        plt.ylabel("Average Reward")
+        plt.title("GRPO Training Curve")
+        plt.grid(True)
         plt.tight_layout()
-        plt.savefig("training_curve.png", dpi=200)
-        print("Saved training curve to training_curve.png")
+        plt.savefig("training_curve.png")
+        print("Saved training_curve.png")
 
 
 if __name__ == "__main__":

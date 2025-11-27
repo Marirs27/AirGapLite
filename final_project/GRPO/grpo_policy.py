@@ -1,91 +1,67 @@
-# # GRPO/grpo_policy.py
-# """
-# Policy network for REAL GRPO.
-# """
+"""Neural policy for the GRPO Rule Agent (per-PII Bernoulli head)."""
 
-# from typing import Dict
-# import torch
-# import torch.nn as nn
-# import torch.nn.functional as F
-
-# from utils.config import GROUPS, NUM_ACTIONS
-
-# class RulePolicy(nn.Module):
-#     def __init__(self, state_dim: int, num_actions: int = NUM_ACTIONS):
-#         super().__init__()
-#         self.encoder = nn.Sequential(
-#             nn.Linear(state_dim, 64),
-#             nn.Tanh(),
-#             nn.Linear(64, 64),
-#             nn.Tanh(),
-#         )
-#         self.group_heads = nn.ModuleDict()
-#         self.value_heads = nn.ModuleDict()
-#         for g in GROUPS.keys():
-#             self.group_heads[g] = nn.Linear(64, num_actions)
-#             self.value_heads[g] = nn.Linear(64, 1)
-
-#     def forward(self, state):
-#         if state.ndim == 1:
-#             state = state.unsqueeze(0)
-#         emb = self.encoder(state)
-#         logits_by_group = {}
-#         values_by_group = {}
-#         for g in self.group_heads:
-#             logits_by_group[g] = self.group_heads[g](emb)
-#             values_by_group[g] = self.value_heads[g](emb).squeeze(-1)
-#         return logits_by_group, values_by_group
-
-#     @torch.no_grad()
-#     def act(self, state, deterministic=True):
-#         logits_by_group, _ = self.forward(state)
-#         actions = {}
-#         for g, logits in logits_by_group.items():
-#             probs = F.softmax(logits, dim=-1)
-#             if deterministic:
-#                 a = int(probs.argmax(dim=-1).item())
-#             else:
-#                 dist = torch.distributions.Categorical(probs=probs)
-#                 a = int(dist.sample().item())
-#             actions[g] = a
-#         return actions
-
-
-# GRPO/grpo_policy.py
+from typing import Tuple
 
 import torch
 import torch.nn as nn
-from utils.config import GROUPS
+import torch.nn.functional as F
+
+from utils.config import NUM_PII, NUM_SCENARIOS
+
 
 class RulePolicy(nn.Module):
-    def __init__(self, state_dim: int):
+    """Simple MLP policy with:
+        - Input: state = [PII-present mask, scenario one-hot]
+        - Output:
+            * Bernoulli logits for each PII (length = NUM_PII)
+            * State-value baseline V(s)
+    """
+
+    def __init__(self, hidden_dim: int = 64):
         super().__init__()
-        hidden = 128
-        self.net = nn.Sequential(
-            nn.Linear(state_dim, hidden),
-            nn.ReLU(),
-            nn.Linear(hidden, hidden),
-            nn.ReLU(),
-        )
+        state_dim = NUM_PII + NUM_SCENARIOS
 
-        self.heads = nn.ModuleDict({
-            g: nn.Linear(hidden, 3) for g in GROUPS
-        })
+        self.fc1 = nn.Linear(state_dim, hidden_dim)
+        self.fc2 = nn.Linear(hidden_dim, hidden_dim)
+        self.policy_head = nn.Linear(hidden_dim, NUM_PII)
+        self.value_head = nn.Linear(hidden_dim, 1)
 
-    def forward(self, state):
-        h = self.net(state)
-        return {g: self.heads[g](h) for g in self.heads}
+    def forward(self, state: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+        """Forward pass.
 
-    def act(self, state, deterministic=False):
-        logits = self.forward(state)
-        actions = {}
+        Args:
+            state: [B, state_dim] or [state_dim]
 
-        for g, lg in logits.items():
-            if deterministic:
-                a = torch.argmax(lg).item()
-            else:
-                dist = torch.distributions.Categorical(logits=lg)
-                a = dist.sample().item()
-            actions[g] = a
+        Returns:
+            logits: [B, NUM_PII]  (Bernoulli logits per PII)
+            value:  [B]           (scalar value per state)
+        """
+        if state.dim() == 1:
+            state = state.unsqueeze(0)
 
-        return actions
+        x = F.relu(self.fc1(state))
+        x = F.relu(self.fc2(x))
+        logits = self.policy_head(x)
+        value = self.value_head(x).squeeze(-1)
+        return logits, value
+
+    @torch.no_grad()
+    def act(self, state, deterministic: bool = True):
+        """Sample or threshold actions for a *single* state.
+
+        Returns:
+            List[int] of length NUM_PII with 0/1 decisions.
+        """
+        if not isinstance(state, torch.Tensor):
+            state = torch.tensor(state, dtype=torch.float32)
+
+        logits, _ = self.forward(state)
+        probs = torch.sigmoid(logits)[0]  # [NUM_PII]
+
+        if deterministic:
+            actions = (probs >= 0.5).long()
+        else:
+            dist = torch.distributions.Bernoulli(probs=probs)
+            actions = dist.sample().long()
+
+        return actions.tolist()
