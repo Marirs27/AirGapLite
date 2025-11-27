@@ -9,7 +9,9 @@ This guide covers all scripts and pipelines in the project.
    ```bash
    pip install torch pandas numpy matplotlib
    ```
-3. **Dataset**: `690-Project-Dataset.csv` (or `690-Project-Dataset-improved.csv`) in the `final_project/` directory
+3. **Dataset**: `690-Project-Dataset-final.csv` (finalized dataset) in the `final_project/` directory
+   - **Note**: Use `690-Project-Dataset-final.csv` for training to get correct outputs
+   - This dataset has been optimized with SSN/CREDIT_CARD at 90.3% frequency
 
 ##  1. Training Algorithms
 
@@ -20,7 +22,7 @@ This guide covers all scripts and pipelines in the project.
 cd final_project
 python pipeline/train.py \
     --algorithm grpo \
-    --dataset 690-Project-Dataset-improved.csv \
+    --dataset 690-Project-Dataset-final.csv \
     --convergence_threshold 0.001 \
     --patience 20 \
     --max_iters 1000 \
@@ -33,7 +35,7 @@ python pipeline/train.py \
 ```bash
 python pipeline/train.py \
     --algorithm grpo \
-    --dataset 690-Project-Dataset-improved.csv \
+    --dataset 690-Project-Dataset-final.csv \
     --max_iters 200 \
     --batch_size 64 \
     --output_dir models
@@ -48,7 +50,7 @@ python pipeline/train.py \
 ```bash
 python pipeline/train.py \
     --algorithm groupedppo \
-    --dataset 690-Project-Dataset-improved.csv \
+    --dataset 690-Project-Dataset-final.csv \
     --convergence_threshold 0.001 \
     --patience 20 \
     --max_iters 1000 \
@@ -60,7 +62,7 @@ python pipeline/train.py \
 ```bash
 python pipeline/train.py \
     --algorithm vanillarl \
-    --dataset 690-Project-Dataset-improved.csv \
+    --dataset 690-Project-Dataset-final.csv \
     --convergence_threshold 0.001 \
     --patience 20 \
     --max_iters 1000 \
@@ -92,7 +94,7 @@ python pipeline/train.py \
 python pipeline/test.py \
     --algorithm grpo \
     --model models/grpo_model.pt \
-    --dataset 690-Project-Dataset-improved.csv \
+    --dataset 690-Project-Dataset-final.csv \
     --output evaluation_results.json
 ```
 
@@ -152,7 +154,7 @@ python pipeline/test.py \
 **Check PII type frequencies in dataset**:
 ```bash
 python scripts/analyze_dataset_probabilities.py \
-    --dataset 690-Project-Dataset.csv
+    --dataset 690-Project-Dataset-final.csv
 ```
 
 **Output**: Table showing:
@@ -184,7 +186,7 @@ python scripts/analyze_learned_patterns.py \
 python scripts/analyze_with_directives.py \
     --algorithm grpo \
     --model models/grpo_model.pt \
-    --dataset 690-Project-Dataset-improved.csv
+    --dataset 690-Project-Dataset-final.csv
 ```
 
 **Output**: 
@@ -198,7 +200,7 @@ python scripts/analyze_with_directives.py \
 python scripts/compare_learned_vs_dataset.py \
     --algorithm grpo \
     --model models/grpo_model.pt \
-    --dataset 690-Project-Dataset-improved.csv \
+    --dataset 690-Project-Dataset-final.csv \
     --directive accurately
 ```
 
@@ -226,13 +228,13 @@ python scripts/get_regex_by_directive.py \
 
 ---
 
-## 🔄 4. Compare All Algorithms
+## 4. Compare All Algorithms
 
 **Train and compare all algorithms**:
 ```bash
 python scripts/compare_all.py \
     --algorithms grpo groupedppo vanillarl \
-    --dataset 690-Project-Dataset-improved.csv \
+    --dataset 690-Project-Dataset-final.csv \
     --max_iters 200 \
     --output_dir results
 ```
@@ -251,18 +253,19 @@ python scripts/compare_all.py \
 
 ---
 
-## 📈 5. Dataset Management
+ 5. Dataset Management
 
 ### 5.1 Improve Dataset for Bank Domain
 
 **Increase frequency of SSN and CREDIT_CARD**:
 ```bash
+# Note: The finalized dataset (690-Project-Dataset-final.csv) already has optimal frequencies
+# SSN: 90.3%, CREDIT_CARD: 90.3%, DATE/DOB: 56.7%
+# If you need to create it:
 python scripts/improve_dataset_for_bank.py \
     --input 690-Project-Dataset.csv \
-    --output 690-Project-Dataset-improved.csv \
-    --duplicate_ssn 3 \
-    --duplicate_credit_card 3 \
-    --duplicate_dob 2
+    --output 690-Project-Dataset-final.csv \
+    --duplicate 5
 ```
 
 **Parameters**:
@@ -287,12 +290,12 @@ python scripts/improve_dataset_for_bank.py \
 # Step 1: Improve dataset (optional but recommended)
 python scripts/improve_dataset_for_bank.py \
     --input 690-Project-Dataset.csv \
-    --output 690-Project-Dataset-improved.csv
+    --output 690-Project-Dataset-final.csv
 
 # Step 2: Train model
 python pipeline/train.py \
     --algorithm grpo \
-    --dataset 690-Project-Dataset-improved.csv \
+    --dataset 690-Project-Dataset-final.csv \
     --convergence_threshold 0.001 \
     --patience 20 \
     --output_dir models
@@ -301,7 +304,7 @@ python pipeline/train.py \
 python pipeline/test.py \
     --algorithm grpo \
     --model models/grpo_model.pt \
-    --dataset 690-Project-Dataset-improved.csv \
+    --dataset 690-Project-Dataset-final.csv \
     --output evaluation_results.json
 
 # Step 4: Get learned regex patterns
@@ -324,7 +327,7 @@ python scripts/analyze_learned_patterns.py \
 # Step 1: Train all algorithms
 python scripts/compare_all.py \
     --algorithms grpo groupedppo vanillarl \
-    --dataset 690-Project-Dataset-improved.csv \
+    --dataset 690-Project-Dataset-final.csv \
     --max_iters 200 \
     --output_dir results
 
@@ -340,14 +343,14 @@ python scripts/compare_all.py \
 # Step 1: Train model
 python pipeline/train.py \
     --algorithm grpo \
-    --dataset 690-Project-Dataset-improved.csv \
+    --dataset 690-Project-Dataset-final.csv \
     --output_dir models
 
 # Step 2: Analyze with different directives
 python scripts/analyze_with_directives.py \
     --algorithm grpo \
     --model models/grpo_model.pt \
-    --dataset 690-Project-Dataset-improved.csv
+    --dataset 690-Project-Dataset-final.csv
 
 # Step 3: Get regex for each directive
 for directive in strictly balanced accurately; do
@@ -362,7 +365,7 @@ done
 
 ---
 
-## 📁 7. File Structure and Outputs
+##  7. File Structure and Outputs
 
 ### 7.1 Training Outputs
 
@@ -394,15 +397,16 @@ results/
 
 ---
 
-## 🔍 8. Troubleshooting
+##  8. Troubleshooting
 
 ### 8.1 Common Issues
 
 **Issue**: `ModuleNotFoundError: No module named 'common'`
 - **Solution**: Run commands from `final_project/` directory or add to PYTHONPATH
 
-**Issue**: `FileNotFoundError: 690-Project-Dataset.csv`
-- **Solution**: Ensure dataset is in `final_project/` directory
+**Issue**: `FileNotFoundError: 690-Project-Dataset-final.csv`
+- **Solution**: Ensure finalized dataset `690-Project-Dataset-final.csv` is in `final_project/` directory
+- If missing, create it: `python scripts/improve_dataset_for_bank.py --input 690-Project-Dataset.csv --output 690-Project-Dataset-final.csv --duplicate 5`
 
 **Issue**: Model not learning correct patterns
 - **Solution**: 
@@ -420,7 +424,7 @@ results/
 
 **Check dataset**:
 ```bash
-python scripts/analyze_dataset_probabilities.py --dataset 690-Project-Dataset.csv
+python scripts/analyze_dataset_probabilities.py --dataset 690-Project-Dataset-final.csv
 ```
 
 **Check learned patterns**:
@@ -441,7 +445,7 @@ python scripts/compare_learned_vs_dataset.py \
 
 ---
 
-## 📚 9. Quick Reference
+## 9. Quick Reference
 
 ### Training
 ```bash
@@ -475,14 +479,14 @@ python scripts/compare_learned_vs_dataset.py --algorithm <algo> --model <model>
 
 ##  10. Recommended Workflow
 
-1. **Start with improved dataset**:
-   ```bash
-   python scripts/improve_dataset_for_bank.py
-   ```
+1. **Use finalized dataset**:
+   - The finalized dataset `690-Project-Dataset-final.csv` is ready to use
+   - It has optimal frequencies: SSN 90.3%, CREDIT_CARD 90.3%, DATE/DOB 56.7%
+   - If you need to create it: `python scripts/improve_dataset_for_bank.py --input 690-Project-Dataset.csv --output 690-Project-Dataset-final.csv --duplicate 5`
 
 2. **Train GRPO (best algorithm)**:
    ```bash
-   python pipeline/train.py --algorithm grpo --dataset 690-Project-Dataset-improved.csv
+   python pipeline/train.py --algorithm grpo --dataset 690-Project-Dataset-final.csv
    ```
 
 3. **Evaluate and get regex**:
@@ -497,12 +501,12 @@ python scripts/compare_learned_vs_dataset.py --algorithm <algo> --model <model>
 
 5. **Compare with dataset**:
    ```bash
-   python scripts/compare_learned_vs_dataset.py --algorithm grpo --model models/grpo_model.pt --directive accurately
+   python scripts/compare_learned_vs_dataset.py --algorithm grpo --model models/grpo_model.pt --dataset 690-Project-Dataset-final.csv --directive accurately
    ```
 
 ---
 
-## 🎓 11. Understanding Outputs
+##  11. Understanding Outputs
 
 ### Training History (`*_history.json`)
 ```json

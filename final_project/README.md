@@ -2,7 +2,7 @@
 
 A clean, modular pipeline for training and testing RL algorithms for PII sharing decisions.
 
-## 📁 Project Structure
+##  Project Structure
 
 ```
 final_project/
@@ -114,7 +114,7 @@ All algorithms use **per-PII binary actions** (0=don't share, 1=share) for each 
 - `performance.png`: Bar charts
 - `comparison_table.csv`: Numerical comparison
 
-## ➕ Adding a New Algorithm
+##  Adding a New Algorithm
 
 1. Create `algorithms/my_algorithm/` with:
    - `policy.py`: Policy network
@@ -125,7 +125,7 @@ All algorithms use **per-PII binary actions** (0=don't share, 1=share) for each 
 
 3. Use: `python pipeline/train.py --algorithm my_algorithm`
 
-## 🔧 Common Code
+##  Common Code
 
 All algorithms share:
 - `common/config.py`: PII types, groups, scenarios
@@ -133,13 +133,25 @@ All algorithms share:
 
 Update once, all algorithms benefit!
 
-## 📖 Documentation
+##  Documentation
 
 - **`HOW_TO_RUN.md`**: Complete guide on running all code, scripts, and workflows
 - **`ALGORITHM_EXPLANATION.md`**: Detailed explanation of MDP, algorithms, and training flow
-- **`STRUCTURE.md`**: Code structure and organization
 
-## 📝 Latest Updates
+##  Dataset
+
+**Finalized Dataset**: `690-Project-Dataset-final.csv`
+- **Size**: 15,805 rows
+- **Key Features**:
+  - SSN frequency: 90.3% (14,274 times)
+  - CREDIT_CARD frequency: 90.3% (14,274 times)
+  - DATE/DOB frequency: 56.7% (8,964 times)
+- **Usage**: Use this dataset for training to ensure all algorithms learn correct patterns
+- **Expected Outputs**:
+  - Restaurant: EMAIL, PHONE
+  - Bank: EMAIL, PHONE, DATE/DOB, SSN, CREDIT_CARD
+
+##  Latest Updates
 
 ### State-Action Space (All Algorithms)
 - **State**: `[present_mask (11), scenario_one_hot (2)]` = 13 dimensions
