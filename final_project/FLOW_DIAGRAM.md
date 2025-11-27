@@ -18,7 +18,7 @@
 │  scenario_one_hot = [1,0] or [0,1]  (2 dim)                    │
 │  state = concat(present_mask, scenario_one_hot)  (13 dim)       │
 │                                                                  │
-│  ⚠️  allowed_mask is NOT in state - model must learn!           │
+│    allowed_mask is NOT in state - model must learn!           │
 └─────────────────────────────────────────────────────────────────┘
                             ↓
 ┌─────────────────────────────────────────────────────────────────┐
@@ -162,7 +162,7 @@
 └─────────┘
 ```
 
-## 🎯 Learning Objective
+##  Learning Objective
 
 All algorithms maximize:
 ```

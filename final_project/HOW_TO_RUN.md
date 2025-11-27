@@ -1,8 +1,8 @@
-# 🚀 Complete Guide: How to Run All Code
+#  Complete Guide: How to Run All Code
 
 This guide covers all scripts and pipelines in the project.
 
-## 📋 Prerequisites
+##  Prerequisites
 
 1. **Python Environment**: Python 3.7+
 2. **Dependencies**: 
@@ -11,7 +11,7 @@ This guide covers all scripts and pipelines in the project.
    ```
 3. **Dataset**: `690-Project-Dataset.csv` (or `690-Project-Dataset-improved.csv`) in the `final_project/` directory
 
-## 🎯 1. Training Algorithms
+##  1. Training Algorithms
 
 ### 1.1 Train GRPO (Recommended)
 
@@ -83,7 +83,7 @@ python pipeline/train.py \
 
 ---
 
-## 🧪 2. Testing/Evaluation
+##  2. Testing/Evaluation
 
 ### 2.1 Full Evaluation
 
@@ -119,13 +119,13 @@ python pipeline/test.py \
 
 **Example Output**:
 ```
-📊 RESTAURANT Domain:
+ RESTAURANT Domain:
    Regex: EMAIL | PHONE
    Shared PII: EMAIL, PHONE
    Expected (from dataset): EMAIL, PHONE
     Perfect match!
 
-📊 BANK Domain:
+ BANK Domain:
    Regex: EMAIL | PHONE | DATE/DOB | SSN | CREDIT_CARD
    Shared PII: EMAIL, PHONE, DATE/DOB, SSN, CREDIT_CARD
    Expected (from dataset): EMAIL, PHONE, DATE/DOB, SSN, CREDIT_CARD
@@ -145,7 +145,7 @@ python pipeline/test.py \
 
 ---
 
-## 📊 3. Analysis Scripts
+##  3. Analysis Scripts
 
 ### 3.1 Analyze Dataset Probabilities
 
@@ -279,7 +279,7 @@ python scripts/improve_dataset_for_bank.py \
 
 ---
 
-## 🎬 6. Complete Workflow Examples
+##  6. Complete Workflow Examples
 
 ### 6.1 Full Training and Evaluation Workflow
 

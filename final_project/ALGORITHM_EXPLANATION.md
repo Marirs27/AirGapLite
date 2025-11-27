@@ -483,7 +483,7 @@ For each sample in batch:
 
 ---
 
-## 🎯 Key Differences
+##  Key Differences
 
 ### GRPO
 - **Granularity**: Per-PII decisions

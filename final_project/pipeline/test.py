@@ -216,7 +216,7 @@ def main():
                 
                 missing = expected_set - model_set
                 if missing:
-                    print(f"   ⚠️  Missing: {', '.join(sorted(missing))}")
+                    print(f"     Missing: {', '.join(sorted(missing))}")
                 elif model_set == expected_set:
                     print(f"    Perfect match!")
         

@@ -58,7 +58,10 @@ def load_dataset_from_excel(path: str) -> List[DatasetRow]:
     """
     from common.config import PII_TYPES
 
-    df = pd.read_excel(path, sheet_name="dataset")
+    if path.lower().endswith(".csv"):
+        df = pd.read_csv(path)
+    else:
+        df = pd.read_excel(path, sheet_name="dataset")
     rows: List[DatasetRow] = []
 
     # Case-insensitive column lookup
@@ -282,15 +285,15 @@ def rollout_batch_grpo(
         # Reward computed based on PII grouping
         reward = compute_reward(present_mask, allowed_mask, action_mask, scenario_name)
 
-            trans.add(
-                state=state_tensor.detach().cpu().tolist(),
+        trans.add(
+            state=state_tensor.detach().cpu().tolist(),
             action_mask=action_mask,
-                reward=float(reward),
+            reward=float(reward),
             old_log_prob=log_prob,
             old_value=float(value.item()),
             old_probs=probs.detach().cpu().tolist(),
-                scenario_name=scenario_name,
-            )
+            scenario_name=scenario_name,
+        )
     return trans
 
 
@@ -459,7 +462,7 @@ def evaluate_average_reward(
 
         reward = compute_reward(present_mask, allowed_mask, actions, scenario_name)
         total_reward += reward
-            count += 1
+        count += 1
 
     if count == 0:
         return 0.0

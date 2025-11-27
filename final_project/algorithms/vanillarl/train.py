@@ -223,13 +223,13 @@ def rollout_batch(policy: RulePolicy, dataset_rows: List[DatasetRow], batch_size
         # Reward computed based on PII grouping
         reward = compute_reward(present_mask, allowed_mask, action_mask, scenario_name)
 
-            trans.add(
+        trans.add(
             state=state_tensor.detach().cpu().tolist(),
             action_mask=action_mask,
-                log_prob=log_prob,
-                reward=reward,
-                scenario_name=scenario_name,
-            )
+            log_prob=log_prob,
+            reward=reward,
+            scenario_name=scenario_name,
+        )
     return trans
 
 
@@ -301,7 +301,7 @@ def evaluate_average_reward(policy: RulePolicy, dataset_rows: List[DatasetRow], 
 
         reward = compute_reward(present_mask, allowed_mask, actions, scenario_name)
         total_reward += reward
-            count += 1
+        count += 1
 
     if count == 0:
         return 0.0

@@ -202,7 +202,7 @@ def main():
     if not input_path.exists():
         input_path = Path("final_project") / args.input
         if not input_path.exists():
-            print(f"❌ Dataset not found: {args.input}")
+            print(f" Dataset not found: {args.input}")
             return
     
     output_path = Path(args.output)

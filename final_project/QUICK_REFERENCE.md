@@ -54,7 +54,7 @@ advantages = normalize(rewards)
 loss = -mean(log_prob * advantages)  # Simple!
 ```
 
-## 🎯 Key Insight
+##  Key Insight
 
 **The model NEVER sees `allowed_mask` in the state!**
 

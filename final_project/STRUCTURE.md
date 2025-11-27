@@ -24,7 +24,7 @@ final_project/
 │       ├── policy.py
 │       └── train.py
 │
-├── pipeline/                        # 🚀 UNIFIED PIPELINE
+├── pipeline/                        #  UNIFIED PIPELINE
 │   ├── __init__.py
 │   ├── algorithm_registry.py       # Algorithm registry (plug-and-play)
 │   ├── train.py                    # Unified training pipeline
@@ -36,7 +36,7 @@ final_project/
 └── 690-Project-Dataset.csv          # Dataset
 ```
 
-## 🎯 Key Design Principles
+##  Key Design Principles
 
 ### 1. **Common Code (Plug-and-play)**
 - All shared utilities in `common/`

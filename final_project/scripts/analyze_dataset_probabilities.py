@@ -152,7 +152,7 @@ def main():
     if not dataset_path.exists():
         dataset_path = Path("final_project") / args.dataset
         if not dataset_path.exists():
-            print(f"❌ Dataset not found: {args.dataset}")
+            print(f" Dataset not found: {args.dataset}")
             return
     
     results = analyze_dataset_probabilities(str(dataset_path))

@@ -15,7 +15,7 @@ final_project/
 │   ├── groupedppo/           # GroupedPPO: Group actions + PPO
 │   └── vanillarl/            # VanillaRL: Group actions + REINFORCE
 │
-├── pipeline/                  # 🚀 Unified pipeline
+├── pipeline/                  #  Unified pipeline
 │   ├── algorithm_registry.py # Algorithm registry
 │   ├── train.py              # Training pipeline (with convergence)
 │   └── test.py               # Testing pipeline
@@ -24,7 +24,7 @@ final_project/
     └── compare_all.py        # Compare all algorithms
 ```
 
-## 🚀 Quick Start
+##  Quick Start
 
 ### Train with Convergence Detection
 
@@ -52,7 +52,7 @@ python scripts/compare_all.py \
     --algorithms grpo groupedppo vanillarl
 ```
 
-## 🎯 Training Options
+##  Training Options
 
 ### Convergence Detection (Recommended)
 

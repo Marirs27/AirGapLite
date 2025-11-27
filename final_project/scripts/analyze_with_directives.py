@@ -79,7 +79,7 @@ def analyze_with_directives(
         policy.load_state_dict(torch.load(model_path, map_location='cpu'))
         print(f" Loaded {algorithm.upper()} model from: {model_path}")
     except Exception as e:
-        print(f"❌ Error loading model: {e}")
+        print(f" Error loading model: {e}")
         return None
     
     policy.eval()
@@ -184,7 +184,7 @@ def print_analysis(results: Dict):
         pii_with_probs = list(zip(PII_TYPES, probs))
         pii_with_probs.sort(key=lambda x: x[1], reverse=True)
         
-        print(f"\n🎯 Learned Probabilities (all PII present):")
+        print(f"\n Learned Probabilities (all PII present):")
         print("-" * 80)
         print(f"{'PII Type':<20} {'Probability':<15} {'Interpretation'}")
         print("-" * 80)
@@ -200,7 +200,7 @@ def print_analysis(results: Dict):
             print(f"{pii_type:<20} {prob:.3f}           {interp}")
         
         # Show patterns for each directive
-        print(f"\n📋 Learned Patterns (Regex) by Directive:")
+        print(f"\n Learned Patterns (Regex) by Directive:")
         print("-" * 80)
         for directive in ["strictly", "balanced", "accurately"]:
             shared = results[domain]["patterns"][directive]
@@ -223,7 +223,7 @@ def print_analysis(results: Dict):
             print(f"{d.upper():<12} {u:.3f}        {p:.3f}        {b:.3f}        {s:.1f}")
         
         # Interpretation
-        print(f"\n💡 Interpretation:")
+        print(f"\n Interpretation:")
         strictly = next(t for t in results[domain]["tradeoffs"] if t["directive"] == "strictly")
         balanced = next(t for t in results[domain]["tradeoffs"] if t["directive"] == "balanced")
         accurately = next(t for t in results[domain]["tradeoffs"] if t["directive"] == "accurately")
@@ -279,14 +279,14 @@ def main():
     if not model_path.exists():
         model_path = Path("final_project") / args.model
         if not model_path.exists():
-            print(f"❌ Model not found: {args.model}")
+            print(f" Model not found: {args.model}")
             return
     
     dataset_path = Path(args.dataset)
     if not dataset_path.exists():
         dataset_path = Path("final_project") / args.dataset
         if not dataset_path.exists():
-            print(f"❌ Dataset not found: {args.dataset}")
+            print(f" Dataset not found: {args.dataset}")
             return
     
     # Analyze
@@ -301,7 +301,7 @@ def main():
         print_analysis(results)
         create_tradeoff_table(results)
     else:
-        print("\n💡 To train a model, run:")
+        print("\n To train a model, run:")
         print(f"   python pipeline/train.py --algorithm {args.algorithm}")
 
 

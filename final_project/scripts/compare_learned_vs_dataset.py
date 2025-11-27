@@ -92,7 +92,7 @@ def main():
     model_patterns = analyze_model_patterns("grpo", model_path)
     
     if not model_patterns:
-        print("\n❌ Could not load model. Train first using:")
+        print("\n Could not load model. Train first using:")
         print("   python pipeline/train.py --algorithm grpo")
         return
     
@@ -112,7 +112,7 @@ def main():
         model_shared = set(model_patterns[domain])
         expected_set = expected[domain]
         
-        print(f"\n📋 Dataset pattern (all unique PII types): {', '.join(sorted(dataset_common))}")
+        print(f"\n Dataset pattern (all unique PII types): {', '.join(sorted(dataset_common))}")
         print(f" Expected pattern: {', '.join(sorted(expected_set))}")
         print(f"🤖 Model learned: {', '.join(sorted(model_shared))}")
         
@@ -121,7 +121,7 @@ def main():
         extra = model_shared - expected_set
         
         if missing:
-            print(f"⚠️  Model MISSING: {', '.join(sorted(missing))}")
+            print(f"  Model MISSING: {', '.join(sorted(missing))}")
         if extra:
             print(f"➕ Model EXTRA: {', '.join(sorted(extra))}")
         

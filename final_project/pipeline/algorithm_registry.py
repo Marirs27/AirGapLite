@@ -94,7 +94,7 @@ def _register_algorithms():
     
     # Register GroupedPPO
     AlgorithmRegistry.register('groupedppo', GroupedPPOPolicy, {
-        'init_kwargs': {'state_dim': NUM_PII + NUM_SCENARIOS},
+        'init_kwargs': {},
         'load_dataset': load_gppo,
         'rollout': rollout_gppo,
         'update': update_gppo,
@@ -110,7 +110,7 @@ def _register_algorithms():
     
     # Register VanillaRL
     AlgorithmRegistry.register('vanillarl', VanillaRLPolicy, {
-        'init_kwargs': {'state_dim': NUM_PII + NUM_SCENARIOS},
+        'init_kwargs': {},
         'load_dataset': load_vrl,
         'rollout': rollout_vrl,
         'update': update_vrl,

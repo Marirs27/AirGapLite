@@ -43,7 +43,7 @@ def get_regex_pattern(
     try:
         policy.load_state_dict(torch.load(model_path, map_location='cpu'))
     except Exception as e:
-        print(f"❌ Error loading model: {e}")
+        print(f" Error loading model: {e}")
         return None
     
     policy.eval()
@@ -51,7 +51,7 @@ def get_regex_pattern(
     # Validate directive
     valid_directives = ["strictly", "balanced", "accurately"]
     if directive.lower() not in valid_directives:
-        print(f"❌ Invalid directive: {directive}")
+        print(f" Invalid directive: {directive}")
         print(f"   Valid options: {', '.join(valid_directives)}")
         return None
     
@@ -64,7 +64,7 @@ def get_regex_pattern(
     with torch.no_grad():
         for dom in domains:
             if dom not in ["restaurant", "bank"]:
-                print(f"⚠️  Invalid domain: {dom}, skipping...")
+                print(f"  Invalid domain: {dom}, skipping...")
                 continue
             
             scenario_id = SCENARIO_NAME2ID[dom]
@@ -121,7 +121,7 @@ def print_regex(results: dict, directive: str, domain: str = None):
             
             missing = expected_set - model_set
             if missing:
-                print(f"   ⚠️  Missing: {', '.join(sorted(missing))}")
+                print(f"     Missing: {', '.join(sorted(missing))}")
             elif model_set == expected_set:
                 print(f"    Perfect match!")
     else:
@@ -140,7 +140,7 @@ def print_regex(results: dict, directive: str, domain: str = None):
                 
                 missing = expected_set - model_set
                 if missing:
-                    print(f"   ⚠️  Missing: {', '.join(sorted(missing))}")
+                    print(f"     Missing: {', '.join(sorted(missing))}")
                 elif model_set == expected_set:
                     print(f"    Perfect match!")
     
@@ -185,8 +185,8 @@ Examples:
     if not model_path.exists():
         model_path = Path("final_project") / args.model
         if not model_path.exists():
-            print(f"❌ Model not found: {args.model}")
-            print("💡 Train a model first using: python pipeline/train.py --algorithm grpo")
+            print(f" Model not found: {args.model}")
+            print(" Train a model first using: python pipeline/train.py --algorithm grpo")
             return
     
     # Get regex patterns
@@ -212,7 +212,7 @@ Examples:
                 json.dump(output_data, f, indent=2)
             print(f"\n Results saved to: {args.output}")
     else:
-        print("\n❌ Failed to get regex patterns")
+        print("\n Failed to get regex patterns")
 
 
 if __name__ == "__main__":

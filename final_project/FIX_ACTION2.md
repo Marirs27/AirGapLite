@@ -3,8 +3,8 @@
 ## Problem
 
 **Original Issue**: Action 2 ("share allowed subset") required `allowed_mask` which is **not available during real-world inference**. This meant:
-- ❌ During training: Action 2 worked (had `allowed_mask`)
-- ❌ During inference: Action 2 was broken (no `allowed_mask`)
+-  During training: Action 2 worked (had `allowed_mask`)
+-  During inference: Action 2 was broken (no `allowed_mask`)
 
 **User's Question**: "How will it know per PII field?" - The model couldn't make per-PII decisions with only 3 group-level actions!
 

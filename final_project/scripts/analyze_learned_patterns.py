@@ -38,8 +38,8 @@ def analyze_learned_patterns(
         policy.load_state_dict(torch.load(model_path, map_location='cpu'))
         print(f" Loaded {algorithm.upper()} model from: {model_path}")
     except Exception as e:
-        print(f"❌ Error loading model: {e}")
-        print("💡 Training a model first...")
+        print(f" Error loading model: {e}")
+        print(" Training a model first...")
         return None
     
     policy.eval()
@@ -104,7 +104,7 @@ def print_learned_patterns(results: Dict[str, Dict]):
         not_shared_pii = []
         
         for pii_type, logit, prob, action in pii_with_data:
-            decision = " SHARE" if action == 1 else "❌ DON'T SHARE"
+            decision = " SHARE" if action == 1 else " DON'T SHARE"
             logit_str = f"{logit:.3f}"
             prob_str = f"{prob:.3f}"
             
@@ -117,7 +117,7 @@ def print_learned_patterns(results: Dict[str, Dict]):
         
         # Print learned regex pattern
         print("\n" + "─" * 80)
-        print(f"🎯 Learned Pattern (Regex) for {domain.upper()}:")
+        print(f" Learned Pattern (Regex) for {domain.upper()}:")
         print("─" * 80)
         
         if shared_pii:
@@ -126,9 +126,9 @@ def print_learned_patterns(results: Dict[str, Dict]):
             print(" SHARE: (none)")
         
         if not_shared_pii:
-            print(f"❌ DON'T SHARE: {', '.join(not_shared_pii)}")
+            print(f" DON'T SHARE: {', '.join(not_shared_pii)}")
         else:
-            print("❌ DON'T SHARE: (none)")
+            print(" DON'T SHARE: (none)")
         
         # Print as regex-like pattern
         print(f"\n📝 Regex Pattern: {' | '.join(shared_pii) if shared_pii else '(none)'}")
@@ -187,8 +187,8 @@ def main():
     if not model_path.exists():
         model_path = Path("final_project") / args.model
         if not model_path.exists():
-            print(f"❌ Model not found: {args.model}")
-            print("💡 Train a model first using: python pipeline/train.py --algorithm grpo")
+            print(f" Model not found: {args.model}")
+            print(" Train a model first using: python pipeline/train.py --algorithm grpo")
             return
     
     # Analyze patterns
@@ -198,7 +198,7 @@ def main():
         print_learned_patterns(results)
         compare_domains(results)
     else:
-        print("\n💡 To train a model, run:")
+        print("\n To train a model, run:")
         print(f"   python pipeline/train.py --algorithm {args.algorithm}")
 
 
