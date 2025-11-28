@@ -125,7 +125,7 @@ def print_probabilities(results: dict):
         if prob > 0:
             print(f"   {pii:<15} {prob:.3f} ({results['bank']['counts'][pii]} times)")
     
-    print("\n🔍 Domain Differences (Bank - Restaurant):")
+    print("\nDomain Differences (Bank - Restaurant):")
     print("-" * 80)
     differences = []
     for pii in PII_TYPES:
@@ -135,8 +135,7 @@ def print_probabilities(results: dict):
     
     differences.sort(key=lambda x: x[1], reverse=True)
     for pii, diff in differences:
-        marker = "📈" if diff > 0 else "📉"
-        print(f"   {marker} {pii:<15} {diff:+.3f}")
+        print(f"  {pii:<15} {diff:+.3f}")
 
 
 def main():

@@ -49,7 +49,7 @@ Where:
 
 ---
 
-## 🤖 Algorithm 1: GRPO (Group Relative Policy Optimization)
+## Algorithm 1: GRPO (Group Relative Policy Optimization)
 
 ### Architecture
 ```
@@ -122,8 +122,12 @@ Bernoulli(11)      V(s)
    logits → sigmoid → probs[11] = [0.01, 0.98, 0.97, ...]
    
 4. SAMPLE ACTIONS:
-   Sample from Bernoulli(probs) → actions = [0, 1, 1, 0, ...]
-   Meaning: Don't share NAME, Share PHONE, Share EMAIL, ...
+   Sample from Bernoulli(probs) → actions = [0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]
+   Meaning: Don't share NAME, Share PHONE, Share EMAIL, don't share others...
+   **Important**: All 11 actions in this vector are used together:
+     - Reward is computed using all 11 decisions
+     - Policy loss uses log probability summed across all 11 PII types
+     - The model learns from the complete action vector, not individual actions
    
 5. COMPUTE REWARD (group-based):
    For "contact" group (PHONE, EMAIL):
@@ -144,18 +148,25 @@ Bernoulli(11)      V(s)
    
    reward = mean([1.0, 1.0, ...]) - complexity_penalty
    
-6. UPDATE:
-   advantages = reward - value_baseline
-   policy_loss = -log_prob * advantages
-   value_loss = MSE(value, reward)
-   kl_penalty = KL(new_probs || old_probs)
-   total_loss = policy_loss + value_loss + kl_penalty
+6. UPDATE (on batch of 64 experiences):
+   For each experience in batch:
+     - advantages = reward - value_baseline
+     - log_prob = sum(log_prob for all 11 PII actions)  # All actions used together
+     - policy_loss = -log_prob * advantages
+   
+   Aggregate across batch:
+     - policy_loss = mean(policy_loss for all 64 experiences)
+     - value_loss = MSE(new_values, rewards)  # Across all 64
+     - kl_penalty = KL(new_probs || old_probs)  # Across all 64
+     - total_loss = policy_loss + value_loss + kl_penalty
    → backprop → update weights
+   
+   **Note**: The update uses all 64 experiences in the batch simultaneously, making training more efficient and stable.
 ```
 
 ---
 
-## 🤖 Algorithm 2: GroupedPPO
+## Algorithm 2: GroupedPPO
 
 ### Architecture
 ```
@@ -278,7 +289,7 @@ Bernoulli(11)      V(s)
 
 ---
 
-## 🤖 Algorithm 3: VanillaRL (REINFORCE)
+## Algorithm 3: VanillaRL (REINFORCE)
 
 ### Architecture
 ```
@@ -311,6 +322,12 @@ Bernoulli(11)
        sample actions from Bernoulli(logits)
        compute reward based on group-level matching
    ```
+
+   For each iteration:
+   1. Collect batch (64 random experiences)
+   2. Compute rewards for all 64
+   3. Update policy using all 64 experiences together
+   4. Repeat until convergence
 
 2. **Update** (Simple REINFORCE):
    ```python
@@ -364,7 +381,7 @@ Bernoulli(11)
 
 ---
 
-## 🔄 Overall Training Flow (All Algorithms)
+## Overall Training Flow (All Algorithms)
 
 ### Step-by-Step Training Process
 
@@ -379,9 +396,9 @@ Bernoulli(11)
 └─ Initialize policy network (random weights)
 
 ┌─────────────────────────────────────────────────────────────┐
-│ STEP 2: ROLLOUT (Collect Experiences)                       │
+│ STEP 2: ROLLOUT (Collect Batch of Experiences)              │
 └─────────────────────────────────────────────────────────────┘
-For each sample in batch:
+For batch_size (e.g., 64) samples:
 ├─ 1. Sample random dataset row
 ├─ 2. Sample random scenario (restaurant or bank)
 ├─ 3. Build state:
@@ -394,32 +411,41 @@ For each sample in batch:
 │   └─ hidden → policy_head → actions
 │
 ├─ 5. Sample actions:
-│   └─ All algorithms: Sample 11 binary actions from Bernoulli (per-PII)
+│   └─ All algorithms: Sample ONE action vector of length 11 from Bernoulli
+│      - Each vector contains 11 binary decisions (one per PII type)
+│      - All 11 actions are used together for reward and loss computation
 │
 ├─ 6. Apply actions:
 │   └─ All algorithms: actions directly = which PII to share
+│      - All 11 decisions in the action vector are used together
 │
 └─ 7. Compute reward:
-    ├─ Compare shared PII vs allowed_mask
+    ├─ Compare shared PII vs allowed_mask (using all 11 actions)
     ├─ Calculate utility and privacy
     └─ reward = α·utility + β·privacy - complexity_penalty
 
+After collecting batch_size experiences (e.g., 64):
+└─ Store all experiences in batch for update
+
 ┌─────────────────────────────────────────────────────────────┐
-│ STEP 3: POLICY UPDATE                                        │
+│ STEP 3: POLICY UPDATE (on entire batch)                     │
 └─────────────────────────────────────────────────────────────┘
-├─ Compute advantages:
+├─ Compute advantages for all batch_size experiences:
 │   ├─ GRPO/GroupedPPO: advantages = rewards - value_baseline
 │   └─ VanillaRL: advantages = normalized(rewards)
 │
-├─ Compute policy gradient:
-│   ├─ GRPO: PPO-style with KL regularization
+├─ Compute policy gradient using all batch experiences:
+│   ├─ For each experience: log_prob = sum(log_prob for all 11 PII actions)
+│   ├─ GRPO: PPO-style with KL regularization (no clipping)
 │   ├─ GroupedPPO: PPO with clipping + entropy + KL
 │   └─ VanillaRL: REINFORCE (simple gradient)
 │
 └─ Update network weights via backpropagation
+   - Update uses all batch_size experiences simultaneously
+   - More efficient than updating after each single experience
 
 ┌─────────────────────────────────────────────────────────────┐
-│ STEP 4: CONVERGENCE CHECK                                    │
+│ STEP 4: CONVERGENCE CHECK                                   │
 └─────────────────────────────────────────────────────────────┘
 ├─ Evaluate on validation set
 ├─ Check if reward improved > threshold
@@ -431,7 +457,7 @@ For each sample in batch:
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                    TRAINING LOOP                             │
+│                    TRAINING LOOP                            │
 └─────────────────────────────────────────────────────────────┘
 
 1. LOAD DATASET
