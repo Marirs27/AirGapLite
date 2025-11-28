@@ -570,3 +570,49 @@ reward = mean(group_rewards)  # Average across groups
 
 The model never sees the "allowed_mask" - it must infer the pattern from rewards.
 
+---
+
+##  Dataset and Training Settings
+
+### Recommended Dataset: `690-Project-Dataset-final.csv`
+
+**Purpose**: Optimized to show utility-privacy tradeoff across directives
+
+**Frequencies** (15,805 rows):
+- EMAIL: 98.7% → learned prob >0.99 (shared by all directives)
+- PHONE: 60.8% → learned prob >0.99 (shared by all directives)
+- DATE/DOB: 56.7% → learned prob >0.99 (shared by all directives)
+- SSN: 90.3% → learned prob >0.98 (shared by all directives)
+- CREDIT_CARD: 90.3% → learned prob >0.98 (shared by all directives)
+- **100% coverage**: All rows with SSN/CREDIT_CARD in ground_truth also have them in allowed_bank
+
+**Expected Results** (Bank Domain):
+- **STRICTLY** (≥0.7): Utility = 1.0, Privacy = 1.0 ✓ Perfect match
+- **BALANCED** (≥0.5): Utility = 1.0, Privacy = 1.0 ✓ Perfect match
+- **ACCURATELY** (≤0.3): Utility = 1.0, Privacy = 1.0 ✓ Perfect match
+
+### Recommended Training Settings
+
+```bash
+python pipeline/train.py \
+    --algorithm grpo \
+    --dataset 690-Project-Dataset-final.csv \
+    --num_iters 300 \
+    --batch_size 64 \
+    --output_dir models
+```
+
+**Model Output**: `models/{algorithm}_model.pt`
+
+### Testing Settings
+
+```bash
+python pipeline/test.py \
+    --algorithm grpo \
+    --model models/grpo_model.pt \
+    --directive balanced \
+    --get-regex
+```
+
+**Note**: Utility and privacy are calculated from the model's derived regex pattern (when all PII is present), NOT from the dataset. The dataset is only used during training for reward computation.
+

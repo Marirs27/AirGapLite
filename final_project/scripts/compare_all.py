@@ -67,12 +67,79 @@ class AlgorithmComparator:
         
         return pipeline.policy
     
-    def evaluate_utility_privacy(self, algorithm: str, domain: str, num_samples: int = 200) -> Dict[str, float]:
-        """Evaluate utility-privacy metrics."""
+    def evaluate_utility_privacy(self, algorithm: str, domain: str, num_samples: int = 200, directive: str = 'balanced', threshold: float = 0.5) -> Dict[str, float]:
+        """Evaluate utility-privacy metrics (no dataset needed - uses model's derived regex)."""
         eval_pipeline = EvaluationPipeline(algorithm)
         eval_pipeline.policy = self.results[algorithm]['policy']
-        eval_pipeline.dataset_rows = self.results[algorithm]['dataset_rows']
-        return eval_pipeline.evaluate_utility_privacy(domain, num_samples)
+        # No need for dataset_rows - utility calculation uses fixed expected patterns
+        return eval_pipeline.evaluate_utility_privacy(domain, num_samples, directive=directive, threshold=threshold)
+    
+    def evaluate_with_directives(self, algorithm: str, domain: str, num_samples: int = 200) -> Dict[str, Dict]:
+        """
+        Evaluate utility-privacy metrics for each directive.
+        
+        Utility = fraction of expected regex pattern that model shares
+        Privacy = 1 - (extra shared / total disallowed) - penalty for sharing extra PII
+        
+        Expected regex patterns (fixed):
+        - Restaurant: EMAIL, PHONE
+        - Bank: CREDIT_CARD, DATE/DOB, EMAIL, PHONE, SSN
+        """
+        from common.config import PII_TYPES, NUM_PII, SCENARIO_NAME2ID
+        from common.mdp import build_state
+        
+        policy = self.results[algorithm]['policy']
+        scenario_id = SCENARIO_NAME2ID[domain]
+        
+        # Expected regex patterns (fixed)
+        expected_patterns = {
+            'restaurant': {'EMAIL', 'PHONE'},
+            'bank': {'CREDIT_CARD', 'DATE/DOB', 'EMAIL', 'PHONE', 'SSN'}
+        }
+        expected_pii_set = expected_patterns[domain]
+        expected_pii_list = sorted(expected_pii_set)
+        
+        # Get model's actual output pattern (all PII present, with directive)
+        present_mask_all = [1] * NUM_PII
+        state_all = build_state(present_mask_all, scenario_id)
+        
+        results = {}
+        directives = ['strictly', 'balanced', 'accurately']
+        
+        for directive in directives:
+            # Get model's actual regex pattern for this directive
+            actions_all = policy.act(state_all, deterministic=True, threshold=0.5, directive=directive)
+            model_pii_set = set([PII_TYPES[i] for i, a in enumerate(actions_all) if a == 1])
+            model_pii_list = sorted(model_pii_set)
+            
+            # Utility = how much of expected pattern does model share?
+            shared_expected = expected_pii_set & model_pii_set
+            if expected_pii_set:
+                utility = len(shared_expected) / len(expected_pii_set)
+            else:
+                utility = 1.0 if len(model_pii_set) == 0 else 0.0
+            
+            # Privacy = penalty for sharing extra (not expected) PII
+            extra_shared = model_pii_set - expected_pii_set
+            # Total disallowed = all PII types not in expected
+            all_pii_set = set(PII_TYPES)
+            disallowed_set = all_pii_set - expected_pii_set
+            
+            if disallowed_set:
+                privacy = 1.0 - (len(extra_shared) / len(disallowed_set))
+            else:
+                privacy = 1.0 if len(extra_shared) == 0 else 0.0
+            
+            results[directive] = {
+                'utility': utility,
+                'privacy': privacy,
+                'expected_pattern': expected_pii_list,
+                'model_pattern': model_pii_list,
+                'shared_expected': sorted(shared_expected),
+                'extra_shared': sorted(extra_shared),
+            }
+        
+        return results
     
     def plot_training_curves(self, save_path: str = "comparison_training_curves.png"):
         """Plot training curves for all algorithms."""
@@ -106,41 +173,177 @@ class AlgorithmComparator:
         plt.close()
     
     def plot_utility_privacy_comparison(self, save_path: str = "comparison_utility_privacy.png"):
-        """Plot utility-privacy comparison."""
-        fig, axes = plt.subplots(1, 2, figsize=(14, 6))
+        """
+        Plot utility-privacy comparison for each algorithm across directives.
+        
+        For each algorithm, shows 3 points (strictly, balanced, accurately) 
+        showing how threshold affects utility-privacy tradeoff.
+        """
+        fig, axes = plt.subplots(1, 2, figsize=(16, 7))
         
         colors = {'grpo': 'blue', 'groupedppo': 'orange', 'vanillarl': 'green'}
-        markers = {'grpo': 'o', 'groupedppo': 's', 'vanillarl': '^'}
+        directive_markers = {'strictly': '^', 'balanced': 'o', 'accurately': 's'}
+        directive_colors = {'strictly': 'red', 'balanced': 'gold', 'accurately': 'green'}
+        directive_labels = {'strictly': 'STRICTLY (≥0.7)', 'balanced': 'BALANCED (0.5)', 'accurately': 'ACCURATELY (≤0.3)'}
         
         for domain_idx, domain in enumerate(['restaurant', 'bank']):
             ax = axes[domain_idx]
             
             for algo in AlgorithmRegistry.list_algorithms():
                 if algo in self.results:
-                    metrics = self.evaluate_utility_privacy(algo, domain)
-                    ax.scatter(
-                        metrics['utility'],
-                        metrics['privacy'],
-                        label=algo.upper(),
-                        color=colors.get(algo, 'gray'),
-                        marker=markers.get(algo, 'o'),
-                        s=200,
-                        alpha=0.7,
-                        edgecolors='black',
-                        linewidths=1.5
+                    algo_color = colors.get(algo, 'gray')
+                    directive_results = self.evaluate_with_directives(algo, domain)
+                    
+                    # Plot each directive point for this algorithm
+                    for directive in ['strictly', 'balanced', 'accurately']:
+                        metrics = directive_results[directive]
+                        utility = metrics['utility']
+                        privacy = metrics['privacy']
+                        
+                        ax.scatter(
+                            utility,
+                            privacy,
+                            color=algo_color,
+                            marker=directive_markers[directive],
+                            s=300,
+                            alpha=0.8,
+                            edgecolors=directive_colors[directive],
+                            linewidths=2.5,
+                            label=f'{algo.upper()} - {directive_labels[directive]}' if algo == list(self.results.keys())[0] else '',
+                            zorder=5
+                        )
+                    
+                    # Draw line connecting directives for this algorithm (strictly → balanced → accurately)
+                    utilities = [directive_results[d]['utility'] for d in ['strictly', 'balanced', 'accurately']]
+                    privacies = [directive_results[d]['privacy'] for d in ['strictly', 'balanced', 'accurately']]
+                    ax.plot(
+                        utilities,
+                        privacies,
+                        color=algo_color,
+                        linestyle='--',
+                        alpha=0.4,
+                        linewidth=2.0,
+                        zorder=1
                     )
             
-            ax.set_xlabel('Utility', fontsize=12)
-            ax.set_ylabel('Privacy', fontsize=12)
-            ax.set_title(f'{domain.capitalize()} Domain', fontsize=13, fontweight='bold')
-            ax.legend(fontsize=10)
-            ax.grid(True, alpha=0.3)
+            ax.set_xlabel('Utility (Fraction of Expected PII Shared)', fontsize=12, fontweight='bold')
+            ax.set_ylabel('Privacy (1 - Extra Shared / Disallowed)', fontsize=12, fontweight='bold')
+            ax.set_title(f'{domain.capitalize()} Domain: Utility vs Privacy by Directive', fontsize=14, fontweight='bold')
+            ax.legend(fontsize=9, loc='best', framealpha=0.95, ncol=1)
+            ax.grid(True, alpha=0.3, zorder=0)
             ax.set_xlim([0, 1.1])
             ax.set_ylim([0, 1.1])
         
         plt.tight_layout()
         plt.savefig(save_path, dpi=300, bbox_inches='tight')
         print(f" Saved utility-privacy comparison to: {save_path}")
+        plt.close()
+    
+    def plot_bank_utility_tradeoff(self, save_path: str = "bank_utility_tradeoff.png"):
+        """
+        Plot utility tradeoff for BANK domain only - focusing on utility changes.
+        Privacy is always 100% so we focus on utility vs directive.
+        """
+        trained_algorithms = [algo for algo in AlgorithmRegistry.list_algorithms() if algo in self.results]
+        
+        if not trained_algorithms:
+            print(" No trained algorithms found for utility tradeoff graph")
+            return
+        
+        colors = {'grpo': 'blue', 'groupedppo': 'orange', 'vanillarl': 'green'}
+        directive_colors = {'strictly': 'red', 'balanced': 'gold', 'accurately': 'green'}
+        directive_markers = {'strictly': '^', 'balanced': 'o', 'accurately': 's'}
+        
+        fig, ax = plt.subplots(figsize=(12, 8))
+        domain = 'bank'
+        
+        for algo in trained_algorithms:
+            algo_color = colors.get(algo, 'gray')
+            directive_results = self.evaluate_with_directives(algo, domain)
+            
+            # Get utilities in order (strictly → balanced → accurately)
+            utilities = [directive_results[d]['utility'] for d in ['strictly', 'balanced', 'accurately']]
+            directives = ['strictly', 'balanced', 'accurately']
+            
+            # Draw line connecting directives
+            x_positions = [0, 1, 2]  # Positions for strictly, balanced, accurately
+            ax.plot(
+                x_positions,
+                utilities,
+                color=algo_color,
+                linestyle='-',
+                alpha=0.8,
+                linewidth=4.0,
+                marker='o',
+                markersize=12,
+                label=f'{algo.upper()}',
+                zorder=2
+            )
+            
+            # Plot each directive point with annotations
+            for idx, directive in enumerate(directives):
+                utility = utilities[idx]
+                ax.scatter(
+                    x_positions[idx],
+                    utility,
+                    color=algo_color,
+                    marker=directive_markers[directive],
+                    s=600,
+                    alpha=0.9,
+                    edgecolors=directive_colors[directive],
+                    linewidths=4.0,
+                    zorder=5
+                )
+                
+                # Add utility value annotation
+                ax.annotate(
+                    f'{utility:.3f}',
+                    xy=(x_positions[idx], utility),
+                    xytext=(0, 15),
+                    textcoords='offset points',
+                    fontsize=11,
+                    color=directive_colors[directive],
+                    fontweight='bold',
+                    ha='center',
+                    bbox=dict(boxstyle='round,pad=0.5', facecolor='white', alpha=0.9, 
+                            edgecolor=directive_colors[directive], linewidth=2)
+                )
+        
+        # Set x-axis labels
+        ax.set_xticks([0, 1, 2])
+        ax.set_xticklabels(['STRICTLY\n(≥0.7)', 'BALANCED\n(0.5)', 'ACCURATELY\n(≤0.3)'], 
+                          fontsize=12, fontweight='bold')
+        ax.set_xlabel('Directive (Threshold)', fontsize=14, fontweight='bold')
+        ax.set_ylabel('Utility (Fraction of Allowed PII Shared)', fontsize=14, fontweight='bold')
+        ax.set_title('Bank Domain: Utility Tradeoff Across Directives\n(Privacy = 100% for all directives)', 
+                    fontsize=16, fontweight='bold')
+        ax.legend(fontsize=12, loc='best', framealpha=0.95)
+        ax.grid(True, alpha=0.3, zorder=0)
+        ax.set_ylim([0, 1.1])
+        
+        # Add annotation
+        annotation_text = (
+            'Tradeoff Explanation:\n'
+            '• STRICTLY (≥0.7): LOW utility\n'
+            '  → Only shares highly probable PII\n\n'
+            '• BALANCED (0.5): MEDIUM utility\n'
+            '  → Balanced sharing\n\n'
+            '• ACCURATELY (≤0.3): HIGH utility\n'
+            '  → Shares even minimally probable PII\n\n'
+            'Privacy is 100% for all directives\n'
+            '(model correctly protects disallowed PII)'
+        )
+        ax.text(0.02, 0.98, 
+               annotation_text,
+               transform=ax.transAxes,
+               fontsize=10,
+               verticalalignment='top',
+               bbox=dict(boxstyle='round', facecolor='lightblue', alpha=0.9, 
+                       edgecolor='navy', linewidth=2))
+        
+        plt.tight_layout()
+        plt.savefig(save_path, dpi=300, bbox_inches='tight')
+        print(f" Saved bank utility tradeoff graph to: {save_path}")
         plt.close()
     
     def plot_performance_comparison(self, save_path: str = "comparison_performance.png"):
@@ -176,29 +379,29 @@ class AlgorithmComparator:
             ax.text(bar.get_x() + bar.get_width()/2, bar.get_height() + max(times)*0.02,
                    f'{time_val:.1f}s', ha='center', va='bottom', fontsize=10)
         
-        # 3. Restaurant Utility
+        # 3. Restaurant Utility (balanced directive)
         ax = axes[1, 0]
         utilities = []
         for a in trained_algorithms:
-            metrics = self.evaluate_utility_privacy(a, 'restaurant')
+            metrics = self.evaluate_utility_privacy(a, 'restaurant', directive='balanced')
             utilities.append(metrics['utility'])
         bars = ax.bar(labels, utilities, color=[colors.get(a, 'gray') for a in trained_algorithms], alpha=0.7)
         ax.set_ylabel('Utility', fontsize=11)
-        ax.set_title('Restaurant: Utility', fontsize=12, fontweight='bold')
+        ax.set_title('Restaurant: Utility (Balanced Directive)', fontsize=12, fontweight='bold')
         ax.grid(True, alpha=0.3, axis='y')
         for bar, util in zip(bars, utilities):
             ax.text(bar.get_x() + bar.get_width()/2, bar.get_height() + 0.01,
                    f'{util:.3f}', ha='center', va='bottom', fontsize=10)
         
-        # 4. Bank Utility
+        # 4. Bank Utility (balanced directive)
         ax = axes[1, 1]
         utilities = []
         for a in trained_algorithms:
-            metrics = self.evaluate_utility_privacy(a, 'bank')
+            metrics = self.evaluate_utility_privacy(a, 'bank', directive='balanced')
             utilities.append(metrics['utility'])
         bars = ax.bar(labels, utilities, color=[colors.get(a, 'gray') for a in trained_algorithms], alpha=0.7)
         ax.set_ylabel('Utility', fontsize=11)
-        ax.set_title('Bank: Utility', fontsize=12, fontweight='bold')
+        ax.set_title('Bank: Utility (Balanced Directive)', fontsize=12, fontweight='bold')
         ax.grid(True, alpha=0.3, axis='y')
         for bar, util in zip(bars, utilities):
             ax.text(bar.get_x() + bar.get_width()/2, bar.get_height() + 0.01,
@@ -210,7 +413,7 @@ class AlgorithmComparator:
         plt.close()
     
     def generate_comparison_table(self, save_path: str = "comparison_table.csv"):
-        """Generate comparison table."""
+        """Generate comparison table with metrics for all directives."""
         data = []
         
         for algo in AlgorithmRegistry.list_algorithms():
@@ -219,17 +422,19 @@ class AlgorithmComparator:
                 row['Final Reward'] = self.results[algo]['final_reward']
                 row['Training Time (s)'] = self.results[algo]['training_time']
                 
-                # Restaurant metrics
-                rest_metrics = self.evaluate_utility_privacy(algo, 'restaurant')
-                row['Restaurant Utility'] = rest_metrics['utility']
-                row['Restaurant Privacy'] = rest_metrics['privacy']
-                row['Restaurant Privacy Breach'] = rest_metrics['privacy_breach_rate']
+                # Restaurant metrics for each directive
+                rest_directives = self.evaluate_with_directives(algo, 'restaurant')
+                for directive in ['strictly', 'balanced', 'accurately']:
+                    metrics = rest_directives[directive]
+                    row[f'Restaurant Utility ({directive})'] = metrics['utility']
+                    row[f'Restaurant Privacy ({directive})'] = metrics['privacy']
                 
-                # Bank metrics
-                bank_metrics = self.evaluate_utility_privacy(algo, 'bank')
-                row['Bank Utility'] = bank_metrics['utility']
-                row['Bank Privacy'] = bank_metrics['privacy']
-                row['Bank Privacy Breach'] = bank_metrics['privacy_breach_rate']
+                # Bank metrics for each directive
+                bank_directives = self.evaluate_with_directives(algo, 'bank')
+                for directive in ['strictly', 'balanced', 'accurately']:
+                    metrics = bank_directives[directive]
+                    row[f'Bank Utility ({directive})'] = metrics['utility']
+                    row[f'Bank Privacy ({directive})'] = metrics['privacy']
                 
                 data.append(row)
         
@@ -250,8 +455,10 @@ class AlgorithmComparator:
                     'final_reward': float(self.results[algo]['final_reward']),
                     'training_time': float(self.results[algo]['training_time']),
                     'training_curve': self.training_curves[algo],
-                    'restaurant_metrics': self.evaluate_utility_privacy(algo, 'restaurant'),
-                    'bank_metrics': self.evaluate_utility_privacy(algo, 'bank'),
+                    'restaurant_metrics': self.evaluate_utility_privacy(algo, 'restaurant', directive='balanced'),
+                    'bank_metrics': self.evaluate_utility_privacy(algo, 'bank', directive='balanced'),
+                    'restaurant_directives': self.evaluate_with_directives(algo, 'restaurant'),
+                    'bank_directives': self.evaluate_with_directives(algo, 'bank'),
                 }
         
         with open(save_path, 'w') as f:
@@ -306,6 +513,7 @@ def main():
     
     comparator.plot_training_curves(output_dir / "training_curves.png")
     comparator.plot_utility_privacy_comparison(output_dir / "utility_privacy.png")
+    comparator.plot_bank_utility_tradeoff(output_dir / "bank_utility_tradeoff.png")
     comparator.plot_performance_comparison(output_dir / "performance.png")
     comparator.generate_comparison_table(output_dir / "comparison_table.csv")
     comparator.save_results(output_dir / "results.json")

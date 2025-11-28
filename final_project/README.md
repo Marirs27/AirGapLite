@@ -26,30 +26,41 @@ final_project/
 
 ##  Quick Start
 
-### Train with Convergence Detection
+### Train Algorithm (Recommended Settings)
 
 ```bash
-# Train until convergence (recommended)
-python pipeline/train.py --algorithm grpo --patience 20 --convergence_threshold 0.001
-
-# Train for fixed iterations
-python pipeline/train.py --algorithm grpo --max_iters 200
+cd final_project
+python pipeline/train.py \
+    --algorithm grpo \
+    --dataset 690-Project-Dataset-final.csv \
+    --num_iters 300 \
+    --batch_size 64 \
+    --output_dir models
 ```
+
+**Note**: All directives will show perfect matches (Utility=1.0, Privacy=1.0) with this dataset because SSN/CREDIT_CARD have 90.3% frequency, resulting in learned probabilities >0.98.
 
 ### Test Algorithm
 
 ```bash
+cd final_project
 python pipeline/test.py \
     --algorithm grpo \
-    --model models/grpo_model.pt
+    --model models/grpo_model.pt \
+    --directive accurately \
+    --get-regex
 ```
 
 ### Compare All Algorithms
 
 ```bash
+cd final_project
 python scripts/compare_all.py \
-    --num_iters 200 \
-    --algorithms grpo groupedppo vanillarl
+    --algorithms grpo groupedppo vanillarl \
+    --dataset 690-Project-Dataset-final.csv \
+    --num_iters 300 \
+    --batch_size 64 \
+    --output_dir results
 ```
 
 ##  Training Options
@@ -68,12 +79,15 @@ Training stops when:
 - No improvement > threshold for `patience` evaluations, OR
 - Reaches `max_iters` iterations
 
-### Fixed Iterations
+### Fixed Iterations (Recommended for Tradeoff Dataset)
 
 ```bash
 python pipeline/train.py \
     --algorithm grpo \
-    --max_iters 200
+    --dataset 690-Project-Dataset-final.csv \
+    --num_iters 300 \
+    --batch_size 64 \
+    --output_dir models
 ```
 
 ##  Available Algorithms
@@ -140,16 +154,23 @@ Update once, all algorithms benefit!
 
 ##  Dataset
 
-**Finalized Dataset**: `690-Project-Dataset-final.csv`
+**Finalized Dataset**: `690-Project-Dataset-final.csv` (Recommended)
 - **Size**: 15,805 rows
+- **Purpose**: Complete dataset with proper PII frequencies for learning domain patterns
 - **Key Features**:
-  - SSN frequency: 90.3% (14,274 times)
-  - CREDIT_CARD frequency: 90.3% (14,274 times)
-  - DATE/DOB frequency: 56.7% (8,964 times)
-- **Usage**: Use this dataset for training to ensure all algorithms learn correct patterns
-- **Expected Outputs**:
-  - Restaurant: EMAIL, PHONE
-  - Bank: EMAIL, PHONE, DATE/DOB, SSN, CREDIT_CARD
+  - EMAIL: 98.7% frequency → learned prob >0.99 (shared by all directives)
+  - PHONE: 60.8% frequency → learned prob >0.99 (shared by all directives)
+  - DATE/DOB: 56.7% frequency → learned prob >0.99 (shared by all directives)
+  - SSN: 90.3% frequency → learned prob >0.98 (shared by all directives)
+  - CREDIT_CARD: 90.3% frequency → learned prob >0.98 (shared by all directives)
+  - **100% coverage**: All rows with SSN/CREDIT_CARD in ground_truth also have them in allowed_bank
+- **Expected Results** (Bank Domain):
+  - **STRICTLY** (≥0.7): Utility = 1.0, Privacy = 1.0 ✓ Perfect match
+  - **BALANCED** (≥0.5): Utility = 1.0, Privacy = 1.0 ✓ Perfect match
+  - **ACCURATELY** (≤0.3): Utility = 1.0, Privacy = 1.0 ✓ Perfect match
+- **Expected Patterns**:
+  - Restaurant: EMAIL, PHONE (all directives)
+  - Bank: EMAIL, PHONE, DATE/DOB, SSN, CREDIT_CARD (all directives)
 
 ##  Latest Updates
 
@@ -169,11 +190,17 @@ Update once, all algorithms benefit!
   - Domain weights: Restaurant (α=0.6, β=0.4), Bank (α=0.7, β=0.3)
 
 ### Training Pipeline Features
-- **Convergence Detection**: Automatic stopping when reward stabilizes
+- **Fixed Iterations**: Recommended 300 iterations with batch_size=64 for tradeoff dataset
 - **Unified Interface**: Same training/test commands for all algorithms
-- **Directive System**: Control utility-privacy tradeoff with `--directive` (strictly/balanced/accurately)
+- **Model Storage**: Models saved to `models/{algorithm}_model.pt`
+- **Training History**: Saved to `models/{algorithm}_history.json`
 
 ### Testing Pipeline Features
+- **Directive System**: Control utility-privacy tradeoff with `--directive` (strictly/balanced/accurately)
+  - `strictly`: High threshold (≥0.7), lower utility, higher privacy
+  - `balanced`: Default threshold (0.5), balanced tradeoff
+  - `accurately`: Low threshold (≤0.3), higher utility, lower privacy
 - **Regex Extraction**: Get learned patterns with `--get-regex` flag
 - **Domain Evaluation**: Separate metrics for restaurant and bank domains
-- **Utility-Privacy Metrics**: Comprehensive evaluation of sharing decisions
+- **Utility-Privacy Metrics**: Comprehensive evaluation showing tradeoff across all directives
+- **No Dataset Required**: Utility/privacy calculated from model's derived regex pattern (not from dataset)

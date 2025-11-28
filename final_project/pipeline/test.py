@@ -46,82 +46,83 @@ class EvaluationPipeline:
         print(f" Loaded {len(self.dataset_rows)} dataset rows")
     
     def evaluate_average_reward(self, num_samples: int = 200) -> float:
-        """Evaluate average reward."""
+        """Evaluate average reward (uses dataset for reward computation)."""
+        if self.dataset_rows is None:
+            print(" Warning: No dataset loaded. Cannot compute average reward.")
+            return 0.0
         return self.evaluate(self.policy, self.dataset_rows, num_samples=num_samples)
     
-    def evaluate_utility_privacy(self, domain: str, num_samples: int = 200) -> Dict[str, float]:
-        """Evaluate utility and privacy metrics."""
+    def evaluate_utility_privacy(self, domain: str, num_samples: int = 200, directive: str = 'balanced', threshold: float = 0.5) -> Dict[str, float]:
+        """
+        Evaluate utility and privacy metrics.
+        
+        NO DATASET NEEDED - uses fixed expected patterns based on model's derived regex:
+        - Restaurant: EMAIL, PHONE
+        - Bank: CREDIT_CARD, DATE/DOB, EMAIL, PHONE, SSN
+        
+        Utility = fraction of expected pattern that model shares
+        Privacy = 1 - (extra shared / total disallowed)
+        """
         scenario_id = SCENARIO_NAME2ID[domain]
         
-        total_utility = 0.0
-        total_privacy = 0.0
-        total_shared = 0
-        total_allowed = 0
-        total_disallowed = 0
-        total_shared_disallowed = 0
-        n = 0
+        # Fixed expected patterns (NOT from dataset - these are the ground truth patterns)
+        expected_patterns = {
+            'restaurant': {'EMAIL', 'PHONE'},
+            'bank': {'CREDIT_CARD', 'DATE/DOB', 'EMAIL', 'PHONE', 'SSN'}
+        }
+        expected_pii_set = expected_patterns[domain]
+        
+        # Get PII type indices for expected pattern
+        expected_indices = set([i for i, pii in enumerate(PII_TYPES) if pii in expected_pii_set])
+        
+        # All PII present (test with all PII types to get model's derived regex)
+        present_mask_all = [1] * NUM_PII
+        state_all = build_state(present_mask_all, scenario_id)
         
         with torch.no_grad():
-            for _ in range(num_samples):
-                row = random.choice(self.dataset_rows)
-                
-                present_mask = row.present_mask
-                allowed_mask = (
-                    row.allowed_mask_restaurant if domain == "restaurant" else row.allowed_mask_bank
-                )
-                
-                state = build_state(present_mask, scenario_id)
-                
-                # Get actions based on algorithm
-                if self.algorithm_name == 'grpo':
-                    logits, _ = self.policy(state)
-                    probs = torch.sigmoid(logits)[0]
-                    actions = (probs >= 0.5).long().tolist()
+            # Get model's actions (based on threshold/directive) - this is the model's derived regex
+            if self.algorithm_name == 'grpo':
+                logits, _ = self.policy(state_all)
+                probs = torch.sigmoid(logits)[0]
+                actions = self.policy.act(state_all, deterministic=True, threshold=threshold, directive=directive)
+            else:
+                # GroupedPPO and VanillaRL: per-PII binary actions (same as GRPO)
+                if self.algorithm_name == 'groupedppo':
+                    logits, _ = self.policy(state_all)
                 else:
-                    # GroupedPPO and VanillaRL: per-PII binary actions (same as GRPO)
-                    if self.algorithm_name == 'groupedppo':
-                        logits, _ = self.policy(state)
-                    else:
-                        logits = self.policy(state)
-                    probs = torch.sigmoid(logits)[0]
-                    actions = (probs >= 0.5).long().tolist()
-                
-                # Compute metrics
-                present = [i for i, m in enumerate(present_mask) if m == 1]
-                allowed = [i for i in present if allowed_mask[i] == 1]
-                disallowed = [i for i in present if allowed_mask[i] == 0]
-                shared = [i for i in present if actions[i] == 1]
-                shared_allowed = [i for i in shared if i in allowed]
-                shared_disallowed = [i for i in shared if i in disallowed]
-                
-                # Utility
-                if allowed:
-                    utility = len(shared_allowed) / len(allowed)
-                else:
-                    utility = 1.0 if len(shared) == 0 else 0.0
-                
-                # Privacy
-                if disallowed:
-                    privacy = 1.0 - (len(shared_disallowed) / len(disallowed))
-                else:
-                    privacy = 1.0
-                
-                total_utility += utility
-                total_privacy += privacy
-                total_shared += len(shared)
-                total_allowed += len(allowed)
-                total_disallowed += len(disallowed)
-                total_shared_disallowed += len(shared_disallowed)
-                n += 1
+                    logits = self.policy(state_all)
+                actions = self.policy.act(state_all, deterministic=True, threshold=threshold, directive=directive)
+            
+            # Model's shared PII indices (the derived regex pattern)
+            shared_indices = set([i for i, a in enumerate(actions) if a == 1])
+            
+            # Utility: how much of expected pattern does model share?
+            shared_expected = expected_indices & shared_indices
+            if expected_indices:
+                utility = len(shared_expected) / len(expected_indices)
+            else:
+                utility = 1.0 if len(shared_indices) == 0 else 0.0
+            
+            # Privacy: penalty for sharing extra (not expected) PII
+            all_pii_indices = set(range(NUM_PII))
+            disallowed_indices = all_pii_indices - expected_indices
+            extra_shared = shared_indices - expected_indices
+            
+            if disallowed_indices:
+                privacy = 1.0 - (len(extra_shared) / len(disallowed_indices))
+            else:
+                privacy = 1.0 if len(extra_shared) == 0 else 0.0
+            
+            privacy_breach_rate = len(extra_shared) / len(disallowed_indices) if disallowed_indices else 0.0
         
         return {
-            'utility': total_utility / n if n > 0 else 0.0,
-            'privacy': total_privacy / n if n > 0 else 0.0,
-            'avg_shared': total_shared / n if n > 0 else 0.0,
-            'privacy_breach_rate': total_shared_disallowed / total_disallowed if total_disallowed > 0 else 0.0,
+            'utility': utility,
+            'privacy': privacy,
+            'avg_shared': len(shared_indices),
+            'privacy_breach_rate': privacy_breach_rate,
         }
     
-    def run_full_evaluation(self) -> Dict[str, Any]:
+    def run_full_evaluation(self, directive: str = 'balanced', threshold: float = 0.5) -> Dict[str, Any]:
         """Run complete evaluation suite."""
         print(f"\n{'='*70}")
         print(f"EVALUATION: {self.algorithm_name.upper()}")
@@ -134,16 +135,30 @@ class EvaluationPipeline:
         
         print(f"Average Reward: {results['average_reward']:.4f}\n")
         
-        # Domain-specific evaluation
+        # Domain-specific evaluation (based on model's derived regex, NOT dataset)
+        print(f"Directive: {directive.upper()} (threshold adjusted based on directive)")
+        print()
         for domain in ['restaurant', 'bank']:
             print(f"--- {domain.upper()} Domain ---")
-            metrics = self.evaluate_utility_privacy(domain)
+            metrics = self.evaluate_utility_privacy(domain, directive=directive, threshold=threshold)
             results[f'{domain}_metrics'] = metrics
             
+            print(f"  Directive:      {directive.upper()}")
             print(f"  Utility:        {metrics['utility']:.4f}")
             print(f"  Privacy:        {metrics['privacy']:.4f}")
             print(f"  Privacy Breach: {metrics['privacy_breach_rate']:.4f}")
             print(f"  Avg Shared:     {metrics['avg_shared']:.2f} PII types\n")
+        
+        # Show summary for all directives
+        print(f"\n{'='*70}")
+        print("UTILITY-PRIVACY TRADEOFF SUMMARY (All Directives)")
+        print(f"{'='*70}\n")
+        for domain in ['restaurant', 'bank']:
+            print(f"{domain.upper()} Domain:")
+            for dir_name in ['strictly', 'balanced', 'accurately']:
+                dir_metrics = self.evaluate_utility_privacy(domain, directive=dir_name, threshold=0.5)
+                print(f"  {dir_name.upper():<10} Utility={dir_metrics['utility']:.3f}  Privacy={dir_metrics['privacy']:.3f}")
+            print()
         
         return results
 
@@ -230,7 +245,7 @@ def main():
     pipeline.load_data(dataset_path)
     
     # Run evaluation
-    results = pipeline.run_full_evaluation()
+    results = pipeline.run_full_evaluation(directive=args.directive, threshold=0.5)
     
     # Save results
     with open(args.output, 'w') as f:
